@@ -9731,6 +9731,11 @@ function shareCompose(shot, picks, W, ownStyle, fsBase, avImg) {
   return cv;
 }
 
+/* 分享出图的统一格式：保存和复制都按 WebP 编（2026-12-02 用户要求统一）。
+   剪贴板那一侧浏览器可能只认 PNG，见 q('#shCopy') 里的降级处理。 */
+const SHARE_MIME = 'image/webp';
+const SHARE_QUALITY = 0.90;
+
 /** canvas → Blob（**同步**）。
  *
  *  不用 canvas.toBlob：它是异步编码，个别环境（无头 Edge、部分老 WebView）编
@@ -9996,13 +10001,20 @@ function openShare() {
     return ('超昂大战_' + shareStoryTitle() + '_第' + (ST.part + 1) + '段.' + ext)
       .replace(/[\\/:*?"<>|]/g, '_');
   }
-  /* 保存：只出 JPG（分享用图越轻越好，用户明确不要无损选项）。
-     0.90 质量下文字边缘看不出压缩痕，体积只有 PNG 的三成左右。 */
+  /* 保存：优先 WebP（分享用图越轻越好，用户明确不要无损选项）。
+     0.90 质量下文字边缘看不出压缩痕，体积比同质量 JPG 还小一两成。 */
   function saveImage() {
-    const blob = shareCanvasBlob(out, 'image/jpeg', 0.90);
+    let blob = shareCanvasBlob(out, SHARE_MIME, SHARE_QUALITY);
     if (!blob) { toast('导出失败：这个浏览器不支持导出图片'); return false; }
-    // 浏览器不认 JPEG 时会静默给回 PNG，扩展名跟着真实编码类型走
-    const name = shareName(/jpe?g/.test(blob.type) ? 'jpg' : 'png');
+    /* 浏览器不认 WebP 时会静默给回 PNG —— PNG 太大（同图是 JPG 的 2~3 倍），
+       分享图不要它，改编一份 JPG 兜底；JPG 也不认（几乎不存在）才留 PNG。 */
+    if (!/webp/.test(blob.type)) {
+      const jpg = shareCanvasBlob(out, 'image/jpeg', SHARE_QUALITY);
+      if (jpg && /jpe?g/.test(jpg.type)) blob = jpg;
+    }
+    // 扩展名跟着真实编码类型走
+    const name = shareName(/webp/.test(blob.type) ? 'webp'
+      : (/jpe?g/.test(blob.type) ? 'jpg' : 'png'));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
@@ -10018,31 +10030,43 @@ function openShare() {
     saveImage();
   };
   /* 复制：分享时最顺手的一步（发微信/QQ 直接 Ctrl+V）。
-     剪贴板只接受 PNG，所以这里另编一份 PNG 给剪贴板，保存的那份还是 JPG。
+     剪贴板也优先塞 WebP，跟保存出来的图完全一致；但 Chromium 目前只放行
+     image/png 写进系统剪贴板（WebP/JPG 一律 NotSupported），这时才退回 PNG。
      http:// 局域网地址不是安全上下文，Clipboard 会被禁 —— 那时退回下载。 */
   q('#shCopy').onclick = () => {
     if (!out) { toast('先勾选要放进图里的台词'); return; }
-    const png = shareCanvasBlob(out, 'image/png');
+    const ok = () => {
+      /* 成功反馈直接写在按钮上（用户 2026-11-14 要求）：
+         按钮变成绿色的「✓ 图片复制成功」，5 秒后自动改回「复制图片」。 */
+      const btn = q('#shCopy');
+      if (!btn) { toast('图片复制成功'); return; }
+      btn.classList.add('ok');
+      btn.textContent = '✓ 图片复制成功';
+      clearTimeout(btn._okT);
+      btn._okT = setTimeout(() => {
+        btn.classList.remove('ok');
+        btn.textContent = '复制图片';
+      }, 5000);
+    };
     const fallback = () => {
       toast('这个浏览器不允许直接复制图片，已改为下载');
       saveImage();
     };
-    if (!png || !navigator.clipboard || !window.ClipboardItem) { fallback(); return; }
-    navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-      .then(() => {
-        /* 成功反馈直接写在按钮上（用户 2026-11-14 要求）：
-           按钮变成绿色的「✓ 图片复制成功」，5 秒后自动改回「复制图片」。 */
-        const btn = q('#shCopy');
-        if (!btn) { toast('图片复制成功'); return; }
-        btn.classList.add('ok');
-        btn.textContent = '✓ 图片复制成功';
-        clearTimeout(btn._okT);
-        btn._okT = setTimeout(() => {
-          btn.classList.remove('ok');
-          btn.textContent = '复制图片';
-        }, 5000);
-      })
-      .catch(fallback);
+    if (!navigator.clipboard || !window.ClipboardItem) { fallback(); return; }
+    const webpOk = typeof ClipboardItem.supports === 'function'
+      && ClipboardItem.supports(SHARE_MIME);
+    const put = (mime, q2) => {
+      const blob = shareCanvasBlob(out, mime, q2);
+      if (!blob) return Promise.reject(new Error('encode'));
+      return navigator.clipboard.write([new ClipboardItem({ [mime]: blob })]);
+    };
+    put(webpOk ? SHARE_MIME : 'image/png', webpOk ? SHARE_QUALITY : undefined)
+      .then(ok)
+      .catch(() => {
+        // 声明支持却写失败（老版本 / 权限怪癖）：换 PNG 再试一次，还不行才下载
+        if (webpOk) return put('image/png').then(ok).catch(fallback);
+        fallback();
+      });
   };
 }
 if ($('#btnShare')) $('#btnShare').onclick = () => openShare();
