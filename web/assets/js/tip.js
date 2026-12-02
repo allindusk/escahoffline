@@ -73,6 +73,14 @@
     let x = Math.min(Math.max(8, r.left), window.innerWidth - bw - 8);
     let y = r.top - bh - 8;
     if (y < 8) y = r.bottom + 8;      // 上面放不下就翻到下面
+    /* data-tip-side="right"：浮窗放在控件**右侧**、顶边对齐（播放器侧栏的详情卡
+       就是这么摆的）。列表页（CG / 立绘）几百行都用它 —— 默认在行上方会把
+       正在扫的列表盖住；靠右只压住旁边的内容区，不会挡住下一条。 */
+    if (el.getAttribute('data-tip-side') === 'right') {
+      x = r.right + 10;
+      if (x + bw > window.innerWidth - 8) x = Math.max(8, r.left - bw - 10);
+      y = Math.min(Math.max(8, r.top), window.innerHeight - bh - 8);
+    }
     b.style.left = Math.round(x) + 'px';
     b.style.top = Math.round(y) + 'px';
   }

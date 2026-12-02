@@ -306,6 +306,64 @@ def collect_assets(data: dict) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- 立绘补全
+#: 角色编号上限：1–3999 是角色，4xxx 是 NPC、5xxx 是敌人。
+#:
+#: 「装剧情时补全角色立绘」只补**角色**这一段（用户 2026-12-02 口径）：
+#: NPC / 敌人的立绘数量大、单张就够用（多半没有表情差分），仍旧只由
+#: 「全部立绘」那一个可选安装项负责，不跟着每部剧情重复下。
+CHAR_STAND_MAX = 4000
+
+
+def split_stand_nums(nums) -> tuple[set, set]:
+    """立绘编号 → （角色编号, NPC/敌人编号），**原样字符串**。
+
+    补零宽度是有意义的：``stand_36`` 与 ``stand_036`` 是两套不同素材，
+    所以这里绝不做 ``int()`` 归一化后回写。
+    """
+    chars, others = set(), set()
+    for n in nums or ():
+        s = str(n)
+        try:
+            v = int(s)
+        except (TypeError, ValueError):
+            continue
+        (chars if 0 < v < CHAR_STAND_MAX else others).add(s)
+    return chars, others
+
+
+def stand_packs_of(mf, nums) -> list[str]:
+    """这些编号的**全部**分层立绘包名（含剧本没引用到的服装）。
+
+    为什么需要：装一部剧情只下剧本引用到的几套服装，每套又只合成被引用的
+    几张表情，于是立绘页里这个角色永远只有"剧情里出现过的"那部分。角色整段
+    的分层包很小（实测每个角色中位 1.0 MB、最大 4.6 MB），一起下不心疼，
+    装完就是整套立绘。
+
+    ``mf`` 是 :class:`Manifest`；``stand_parts_by_int`` 已经把 ``400`` /
+    ``0400`` 两种补零写法都收在同一编号下，所以两套素材会一起带上。
+    """
+    out = set()
+    for cid in {int(n) for n in split_stand_nums(nums)[0]}:
+        for _cloth, name in mf.stand_parts_by_int.get(cid, ()) or ():
+            out.add(name)
+    return sorted(out)
+
+
+def stand_pack_tokens(packs) -> list[str]:
+    """包名 → 原始编号段（``0400`` / ``400`` 都原样保留）。
+
+    ``compose_stand_all.py`` 是按**字符串**过滤组 key 的；这里归一化成 int
+    会让另一套补零写法的素材漏合成。
+    """
+    out = set()
+    for name in packs or ():
+        m = PAT_STAND_PARTIAL.fullmatch(name or "")
+        if m:
+            out.add(m.group(1))
+    return sorted(out)
+
+
 def messages_of(data: dict) -> list:
     """按出现顺序返回全部 ``ShowMessage`` 指令字典（i18n 与统计共用）。"""
     return [(pi, mi, m) for pi, p in enumerate(data["parts"])

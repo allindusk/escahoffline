@@ -2256,7 +2256,9 @@ def _repair_avatar_sources() -> None:
 
 #: 目录类数据（advindex / othereps）的修复修订号：改了取标题、漫画判定、分组规则就 +1。
 #: rev 2（2026-11-24）：没有官方发表顺序的活动改为按相邻已知包号插值（原来是包号 +0.5）。
-CATALOG_REPAIR_REV = 2
+#: rev 3（2026-12-02）：序章按「从本部起始段到下一部起始段之前」归段（第1部 2 段 /
+#: 第2部 1 段 / 第3部 2 段）；以前每条只记 1 段，播放器把 op 包 5 段全列在第1部里。
+CATALOG_REPAIR_REV = 3
 
 
 def _repair_catalog(job=None) -> None:

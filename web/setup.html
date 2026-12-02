@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>资源管理 · 超昂大战 角色剧情离线阅读器</title>
-<link rel="stylesheet" href="assets/css/setup.css?v=1117f">
+<link rel="stylesheet" href="assets/css/setup.css?v=1202b">
 <link rel="stylesheet" href="assets/css/extras.css?v=1123a">
 <!-- 剧情列表（②剧情安装 / ③提高CG画质 / ⑤翻译 三页共用），与播放器侧栏同一套观感 -->
 <link rel="stylesheet" href="assets/css/storylist.css?v=1124b">
@@ -74,7 +74,7 @@
     <section id="sec-packs">
       <h2>剧情安装</h2>
       <p class="lead">
-        勾一部想看的剧情，点「开始安装」，程序会自己把它下载下来装好 ——语音、立绘、CG 一次齐活。你要做的只有勾选和等待。
+        勾一部想看的剧情，点「开始安装」，程序会自己把它下载下来装好 ——语音、立绘、CG 一次齐活，这个角色的立绘还会<b>整套</b>装上（剧情里没出现过的表情也有）。你要做的只有勾选和等待。
       </p>
 
       <div class="optbox">
@@ -459,7 +459,7 @@
       <h2>更新</h2>
 
       <div class="panel">
-        <h3>① 更新剧情目录（有新剧情时点一次）</h3>
+        <h3>更新剧情目录（有新剧情时点一次）</h3>
         <p class="dim">
           点一下，程序会去问官方"有没有新剧情"，大约 <b data-fact="secCatalog">…</b>。顺便把角色的稀有度、实装日期也刷新一遍。公共素材（背景 / 音乐 / 音效 / 头像 / 剧情横幅）<b>少了哪几个会自动补上</b>——新角色的头像和剧情横幅也在里面，只下缺的，已有的跳过。
         </p>
@@ -480,7 +480,7 @@
       </div>
 
       <div class="panel">
-        <h3>② 更新程序本体</h3>
+        <h3>更新程序本体</h3>
         <p class="dim">
           点「检查程序更新」看有没有新版；有新版本再点右边那个按钮，程序会自己换好文件并重启。<b>发现有新版时，下面会列出本次更新修了什么。</b>整个过程中
           <b>你的素材、译文、设置一个都不会丢</b>。
@@ -741,6 +741,20 @@
         <h3>常见问题</h3>
         <details class="explain"><summary>点角色提示"资源还没有下载"</summary>
           <p>这部剧还没装。回「剧情安装」，勾上它（可以按名字搜），点「开始安装」。装好之后它会自动出现在播放器里。</p></details>
+        <details class="explain"><summary>官方出了新角色，剧情 / CG / 立绘怎么更新</summary>
+          <p>只有第 1 步是每次更新都要做的，后面两步看你要不要：</p>
+          <p><b>1. 更新目录</b>：「⑥ 更新」→ 点「更新剧情目录」（「② 剧情安装」页「基础数据 → 剧情目录」右边也有一个「更新目录」，
+            效果一样）。程序会去问官方有没有新剧情（大约 <b data-fact="secCatalog">…</b>），
+            顺便刷新新角色的稀有度和实装日期，并把缺的<b>头像、剧情横幅</b>等公共素材补上。</p>
+          <p><b>2. 装新剧情</b>：「② 剧情安装」→ 搜新角色的名字 → 勾上点「开始安装」。
+            <b>剧情、语音、立绘、CG 是一起下的</b>，装完播放器里就能点开看，CG 页、角色立绘页里也会出现这个角色
+            （这个角色的立绘会整套装上，剧情里没用到的表情也一起）。</p>
+          <p><b>3. 补齐全部立绘（可选）</b>：「② 剧情安装」页最上面的「基础数据」里，找到
+            <b>「全部立绘（含剧情里没用到的）」</b>点「安装」（以前装过就显示「补全」）。
+            这一项补的是<b>剧情里没出场的 NPC / 敌人</b>，以及更早版本装过的剧情没补齐的那部分。</p>
+          <p class="dim">想要更清楚的画面，可以再去「③ 提高CG画质」勾上「立绘 / CG」做高清；不做也能正常看。
+            官方刚开服时新内容可能还没上齐，<b>建议开服满 1 小时后再做第 1 步</b>。
+            另外，<b>公共素材（头像、剧情横幅）只有第 1 步会补</b>，只装剧情不会自动带过来。</p></details>
         <details class="explain"><summary>有画面但没声音 / 没有背景音乐</summary>
           <p>先看「基础数据」里的<b>公共素材</b>下过没有：背景、音乐、音效、头像、剧情横幅都是所有剧情共用的，
             <b>不下就只有你装过的那几部剧情自带的东西</b>（侧栏没头像、剧情列表没标题横幅）。如果下过了还是没声音，用鼠标点一下画面再播（浏览器会拦自动播放）。</p></details>
@@ -761,6 +775,10 @@
         <h3>关于本站</h3>
         <p>
           <b>ESCAH 离线阅读器</b>是<b>个人业余作品</b>：非官方、非商业，由个人利用业余时间<b>借助 AI 搭建</b>。
+        </p>
+        <p class="dim">
+          <b>「ESCAH」这个名字</b>：取自游戏《超昂大战》的英文名 <b>Escalation Heroines</b> ——
+          <b>ESCA</b> 是 Escalation 的前四个字母，<b>H</b> 是 Heroines 的首字母。
         </p>
         <p class="dim">
           更新看个人时间，不承诺频率，也不承诺长期维护。代码以 <b>GPL-3.0</b> 开源。问题反馈、功能建议、以及权利人要求下架，都请通过仓库 Issues 联系。
@@ -892,7 +910,7 @@
 <!-- 本机媒体清单：磁盘上到底有哪些头像 / 剧情横幅（见 web/index.html 的说明） -->
 <script src="data/mediaindex.js?v=11170540"
         onerror="window.__MEDIA=window.__MEDIA||null"></script>
-<script src="assets/js/common.js?v=1125e"></script>
+<script src="assets/js/common.js?v=1202b"></script>
 <script src="assets/js/dialog.js?v=1117a"></script>
 <script src="assets/js/mediaui.js?v=1117b1"></script>
 <!-- 剧情列表组件：②③④⑤ 四页共用，排序口径走 common.js 的 ESC.sortItems -->
@@ -908,8 +926,8 @@
 <!-- 容量 / 耗时的唯一来源（server/facts.py → api/facts）：必须比 setup.js 先加载，
      setup.js 里拼的提示文案直接用 FACT.t(...) -->
 <script src="assets/js/facts.js?v=1131a"></script>
-<script src="assets/js/tip.js?v=1116c"></script>
-<script src="assets/js/setup.js?v=1125a"></script>
+<script src="assets/js/tip.js?v=1202a"></script>
+<script src="assets/js/setup.js?v=1202d"></script>
 <script src="assets/js/mobile.js?v=1117c"></script>
 </body>
 </html>

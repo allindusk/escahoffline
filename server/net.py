@@ -23,6 +23,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -38,12 +39,99 @@ class DownloadError(RuntimeError):
     pass
 
 
+# ---------------------------------------------------------------- TLS 信任
+#: 随包分发的 Mozilla 信任根（``server/cacert.pem``，约 200 KB）。
+#: **不要删**：官方 CDN 2026-11-24 换了新证书，链路要由 GlobalSign Root R46
+#: 收尾；有些机器上系统证书库里没有这个根（关掉「根证书自动更新」的精简版
+#: Windows、长期不更新的机器），或者长驻进程里的证书库快照是旧的，这时 OpenSSL
+#: 只会报 ``CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate``，
+#: 表现就是「昨天还能更新清单，今天全部失败，重启程序又好了」。
+#: 这里把系统证书库和这份文件**一起**加载：系统里没有的根由文件补齐。
+#: 更新方式：``curl -o server/cacert.pem https://curl.se/ca/cacert.pem``。
+CA_BUNDLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cacert.pem")
+
+_trust_lock = threading.Lock()
+_opener = None
+
+
+class TrustError(DownloadError):
+    """HTTPS 证书校验失败（重试也没用，不是网络抖动）。"""
+
+
+def _ssl_context() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    if os.path.isfile(CA_BUNDLE):
+        try:
+            ctx.load_verify_locations(cafile=CA_BUNDLE)
+        except (ssl.SSLError, OSError):
+            pass
+    return ctx
+
+
+def build_opener() -> urllib.request.OpenerDirector:
+    """默认 ProxyHandler 仍生效（环境变量里的代理照旧可用），只换 TLS 上下文。"""
+    return urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=_ssl_context()))
+
+
+def _get_opener() -> urllib.request.OpenerDirector:
+    global _opener
+    with _trust_lock:
+        if _opener is None:
+            _opener = build_opener()
+        return _opener
+
+
+def _reset_opener() -> None:
+    global _opener
+    with _trust_lock:
+        _opener = build_opener()
+
+
+def _cert_error(e: BaseException) -> bool:
+    reason = getattr(e, "reason", e)
+    return isinstance(reason, ssl.SSLCertVerificationError)
+
+
+def cert_hint(e: BaseException) -> str:
+    """把 OpenSSL 的英文报错换成用户能照着做的中文说明。"""
+    return (
+        "HTTPS 证书校验不通过，下载已中止（%s）。\n"
+        "常见原因：① 系统的根证书太旧（Windows 很久没更新过）；"
+        "② 代理或杀毒软件在扫描 HTTPS，把证书换成了它自己的。\n"
+        "处理办法：先关掉代理、杀毒软件的「HTTPS 扫描」再试；仍然不行就运行一次 "
+        "Windows 更新（它会把缺的根证书补上）。" % (getattr(e, "reason", e),))
+
+
+def open_request(req: urllib.request.Request, timeout: float = 30):
+    """``urlopen`` 的替代：证书校验失败时重建上下文再试一次，仍失败给中文提示。
+
+    为什么要"再试一次"：Windows 的根证书是**按进程**加载进 OpenSSL 的，
+    证书库在进程启动之后才补上（自动更新、导入根证书）时，长驻的服务进程会一直
+    用旧快照 —— 同机另开一个 Python 进程却完全正常（2026-12-02 实测）。
+    重建一次上下文就能拿到新快照；同时我们的 cacert.pem 里也有同名根，
+    所以即使系统库永远不更新也能通过。
+    """
+    try:
+        return _get_opener().open(req, timeout=timeout)
+    except urllib.error.URLError as e:
+        if not _cert_error(e):
+            raise
+        _reset_opener()
+        try:
+            return _get_opener().open(req, timeout=timeout)
+        except urllib.error.URLError as e2:
+            if _cert_error(e2):
+                raise TrustError(cert_hint(e2)) from e2
+            raise
+
+
 def _open(url: str, headers: dict | None = None, timeout: float = 30):
     h = {"User-Agent": UA, "Accept": "*/*"}
     if headers:
         h.update(headers)
     req = urllib.request.Request(url, headers=h)
-    return urllib.request.urlopen(req, timeout=timeout)
+    return open_request(req, timeout=timeout)
 
 
 def probe(url: str, headers: dict | None = None) -> tuple[int, bool]:

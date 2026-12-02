@@ -688,11 +688,20 @@ def sync_advindex() -> int:
             opd = select.load_story("adv_op")
             parts = opd["parts"]
             vdir = os.path.join(AUDIO, "adv_op")
+            hits = []
             for no, title, order, needle in PROLOGUES:
                 i = next((k for k, p in enumerate(parts)
                           if needle in _first_line([p], 60)), None)
+                hits.append((no, title, order, i))
+            for k, (no, title, order, i) in enumerate(hits):
                 if i is None:
                     continue
+                # 一「部」的序章在 op 包里往往不止一段（游戏里第1部序章就是 2 段，
+                # 用户核对过）。归属规则：从本部起始段到**下一部起始段之前**都算它，
+                # 最后一部一直取到包尾。这样 op 包 5 段 = 第1部 2 段 + 第2部 1 段
+                # + 第3部 2 段，不再出现「第1部序章里塞了别部剧情」。
+                nxt = next((h[3] for h in hits[k + 1:] if h[3] is not None), len(parts))
+                seg = parts[i:max(i + 1, nxt)]
                 cover = f"media/img/story/main_{no}.webp"
                 rows.append({
                     "key": "adv_op",
@@ -704,9 +713,10 @@ def sync_advindex() -> int:
                     "manga": False,
                     "cover": cover if os.path.exists(os.path.join(WEB, cover)) else "",
                     "first": _first_line([parts[i]]),
-                    "parts": 1,
-                    "lines": _count_lines([parts[i]]),
-                    "voices": sum(len(m.get("voices") or []) for m in parts[i]["methods"]),
+                    # 本部序章实际占的段数（播放器据此把段标签裁到这几段）
+                    "parts": len(seg),
+                    "lines": _count_lines(seg),
+                    "voices": sum(len(p.get("voices") or []) for p in seg),
                     "voiceRes": len([f for f in os.listdir(vdir) if f.endswith(".m4a")])
                     if os.path.isdir(vdir) else 0,
                 })

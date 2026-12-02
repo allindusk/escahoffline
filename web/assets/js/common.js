@@ -168,7 +168,8 @@
    *
    * 它是"参考日期"，**不是实装日**，所以：
    *   · 编号 < 100 的老角色：页面上留空，只拿它参与「按实装日期」排序；
-   *   · 编号 >= 100：可以显示，但文案必须写「包日期」，不能写成实装日。
+   *   · 编号 >= 100：可以显示，但文案必须写「资源包日期」，不能写成实装日
+   *     （页面上不出现「包日期」这种叫法，用户不知道"包"是什么）。
    */
   /* 元信息表的全局名是 **window.__CHARMETA**（charmeta.js 写的就是这个）；
      以前这里只认 window.CHARMETA —— 那个名字根本没人定义，于是所有角色都查成
@@ -196,11 +197,42 @@
     const canMix = !!m.p && +cid >= 100;
     return { date: m.d || m.p || '', nodate: !(m.d || canMix) };
   };
-  /** 该角色的「包日期」显示文案；没有、或编号 < 100 时返回 ''（页面留空） */
+  /** 该角色的「资源包日期」显示文案；没有、或编号 < 100 时返回 ''（页面留空） */
   ESC.packDateLabel = function (cid) {
     const m = ESC.charMeta(cid);
     if (m.d || !m.p) return '';
-    return (+cid >= 100) ? ('包日期 ' + m.p) : '';
+    /* 文案写「资源包日期」不写「包日期」（用户 2026-12-02）：用户不知道
+       "包"指什么，写成能看懂的名字才不会以为是实装日。 */
+    return (+cid >= 100) ? ('资源包日期 ' + m.p) : '';
+  };
+
+  /** 角色列表行的悬停详情（纯文本，交给 tip.js 的 14px 气泡，按 \n 分行）。
+   *
+   *  CG 页 / 立绘页的侧栏以前把「实装日 / 资源包日期」直接挂在行上，列表一行
+   *  挤三四段信息，扫起来很吵；而日期又只在"按日期排序"时才有用。现在与播放器
+   *  侧栏一致：行上只留名字 + 组数，日期 / 稀有度 / 资源状态移上去才显示。
+   *
+   *  opt.title  这一行的显示名（必传，气泡第一行）
+   *  opt.sub    本页自己的统计（CG「2 组 / 12 张」、立绘「3 组 / 18 张」）
+   *  opt.dl     true=已下载 / false=未下载；不传（undefined）则不显示这一行
+   */
+  ESC.charTipText = function (cid, opt) {
+    opt = opt || {};
+    const m = ESC.charMeta(cid);
+    const out = [];
+    if (opt.title) out.push(opt.title);
+    if (m.zh) out.push(m.zh);
+    if (m.t) out.push(m.t);
+    if (opt.sub) out.push(opt.sub);
+    if (m.d) out.push('实装日：' + m.d);
+    else {
+      const pl = ESC.packDateLabel(cid);   // 已带「资源包日期」前缀
+      if (pl) out.push(pl.replace(/^资源包日期\s*/, '资源包日期：'));
+    }
+    if (m.r) out.push('稀有度：' + m.r);
+    if (opt.dl === true) out.push('资源：已下载');
+    else if (opt.dl === false) out.push('资源：未下载');
+    return out.join('\n');
   };
 
   /* ------------------------------------------------------------ 剧情标题

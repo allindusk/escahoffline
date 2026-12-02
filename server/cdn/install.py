@@ -2512,6 +2512,11 @@ def _used_bundles(mf, key: str) -> set:
             mk = select.PAT_STAND_KEY.match(s) if k == "stand" else None
             if mk:
                 names.add(_bname(mf.stand_full.get(int(mk.group(1)))))
+    # 角色剧情会把**这个角色**的全部分层立绘包下齐（见 _install_char 的
+    # 「角色立绘补全」）。清理未引用缓存时它们也算"在用"，否则清理一次就全删、
+    # 下次重装又要重下。主线 / 活动不额外下包，所以不用管。
+    if key.startswith("char_"):
+        names.update(select.stand_packs_of(mf, {key[5:]}))
     return {n for n in names if n}
 
 
@@ -2992,11 +2997,25 @@ def _install_char(mf, cid, job, workers, voice, image, maps, force,
                     full = mf.stand_full.get(int(mk.group(1)))
                     if full:
                         need.append(full)
+        # —— 角色立绘补全（用户 2026-12-02）：剧本只引用角色的几套服装、每套又只
+        # 用其中几张表情，立绘页里他就永远只有"剧情里出现过的"那部分。这里把**这部
+        # 剧自己的角色**的全部分层包一起下（中位 1.0 MB、最大 4.6 MB），合成时按包
+        # 做全套表情 —— 装完这个角色就是整套立绘，不用再点「全部立绘」。
+        # 其他出场角色（活动里客串的）不额外下包，只把已下的包补全表情；
+        # NPC / 敌人（4xxx / 5xxx）完全不在此列，仍归「全部立绘」。
+        full_stand = select.stand_packs_of(mf, {str(cid)})
+        need.extend(full_stand)
         need = sorted({n for n in need if n})
         _sz = sum(int((mf.index.get(n) or {}).get("size") or 0) for n in need)
         if job is not None:
             job.log(f"   图片包 {len(need)} 个 / {_sz / 1048576:.1f} MB"
                     f"（已存在的会跳过，不会重下）")
+            if full_stand:
+                _fsz = sum(int((mf.index.get(n) or {}).get("size") or 0)
+                           for n in full_stand)
+                job.log(f"   其中这个角色的立绘 {len(full_stand)} 个包 / "
+                        f"{_fsz / 1048576:.1f} MB：服装会整套装上"
+                        f"（含剧情里没出现的）")
         stages.fetch(_entries(mf, need), workers, f"char{cid} 图片包", skip=True, pause_event=_pe(job), job=job)
         ex = stages.export_images(mf, assets)
         if job is not None:
@@ -3012,9 +3031,21 @@ def _install_char(mf, cid, job, workers, voice, image, maps, force,
                         "当前版本不认识 —— 重装这部剧会重新下载这些包")
         stages.export_standfull(mf, nums)
         if nums:
-            if job is not None:
-                job.log(f"⑤ 合成表情差分立绘（{len(nums)} 套）")
-            stages.compose_stands(nums)
+            # 角色按**包**合成整套表情（含剧情引用不到的「照」「苦」）：自己的角色
+            # 是整套服装都下齐了，客串角色只用本地已有的包；NPC / 敌人仍只合成剧本
+            # 真正用到的那几张，它们归「全部立绘」负责。
+            char_nums, other_nums = select.split_stand_nums(nums)
+            tokens = sorted(set(char_nums) | set(select.stand_pack_tokens(full_stand)))
+            if char_nums:
+                if job is not None:
+                    job.log(f"⑤ 合成表情差分立绘"
+                            f"（{len(char_nums)} 个角色 · 整套表情）")
+                rc = stages.compose_stands_all_packs(tokens)
+                if rc and job is not None:
+                    job.log(f"   ⚠ 有 {rc} 套服装没合成成功"
+                            f"（重装这部剧只会补这几套）")
+            if other_nums:
+                stages.compose_stands(other_nums)
             _warn_stand_output(job, nums)
         # 剧本引用了、但包里没有对应表情的立绘（表情码其实是文本）→ 素体顶替
         stages.fill_missing_stands(assets.get("stand") or (), job)
@@ -3238,6 +3269,9 @@ def _install_adv(mf, kind, no, job, workers, voice, image, maps, force,
                     full = mf.stand_full.get(int(mk.group(1)))
                     if full:
                         need.append(full)
+        # 主线 / 活动的出场角色很多（一部能到二三十个），这里**不额外下包**：
+        # 只把剧本已经带到的立绘包合成整套表情。整套服装的补齐发生在
+        # 「角色剧情」安装（那一部只属于一个角色）和「全部立绘」里。
         need = sorted({n for n in need if n})
         _sz2 = sum(int((mf.index.get(n) or {}).get("size") or 0) for n in need)
         if job is not None:
@@ -3254,9 +3288,19 @@ def _install_adv(mf, kind, no, job, workers, voice, image, maps, force,
                         "当前版本不认识 —— 重装这一部会重新下载这些包")
         stages.export_standfull(mf, nums)
         if nums:
-            if job is not None:
-                job.log(f"④ 合成表情差分立绘（{len(nums)} 套）")
-            stages.compose_stands(nums)
+            # 出场角色按**包**合成整套表情（不额外下包，见上面的说明）；
+            # NPC / 敌人仍只合成剧本真正用到的那几张，归「全部立绘」负责。
+            char_nums, other_nums = select.split_stand_nums(nums)
+            if char_nums:
+                if job is not None:
+                    job.log(f"④ 合成表情差分立绘"
+                            f"（{len(char_nums)} 个角色 · 整套表情）")
+                rc = stages.compose_stands_all_packs(sorted(char_nums))
+                if rc and job is not None:
+                    job.log(f"   ⚠ 有 {rc} 套服装没合成成功"
+                            f"（重装这部剧只会补这几套）")
+            if other_nums:
+                stages.compose_stands(other_nums)
             _warn_stand_output(job, nums)
             stages.fill_missing_stands(assets.get("stand") or (), job)
         else:

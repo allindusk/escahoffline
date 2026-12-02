@@ -151,6 +151,7 @@ def cmd_update(a) -> int:
         stages.export_avatar(cid)
 
         # 5) 图片：按剧本实际引用，只下缺的那些 bundle
+        full_stand = []
         if not a.no_image:
             try:
                 d = select.load_char(cid)
@@ -170,6 +171,10 @@ def cmd_update(a) -> int:
                 need += [mf.stand_full.get(int(select.PAT_STAND_KEY.match(s).group(1)))
                          for s in miss if kind == "stand"
                          and select.PAT_STAND_KEY.match(s)]
+            # 角色立绘补全：这部剧**自己的角色**全部分层包一起下
+            # （与 GUI 安装同一口径；客串角色只补表情、不多下包）
+            full_stand = select.stand_packs_of(mf, {str(cid)})
+            need += full_stand
             need = sorted({n for n in need if n})
             entries = [mf.index[n] for n in need if n in mf.index]
             stages.fetch(entries, a.workers, f"char{cid} 图片包", skip=True)
@@ -188,7 +193,13 @@ def cmd_update(a) -> int:
             except Exception as e:
                 print(f"  收集立绘编号失败：{e}")
             if nums:
-                stages.compose_stands(nums)
+                char_nums, other_nums = select.split_stand_nums(nums)
+                tokens = sorted(set(char_nums)
+                                | set(select.stand_pack_tokens(full_stand)))
+                if char_nums:
+                    stages.compose_stands_all_packs(tokens)
+                if other_nums:
+                    stages.compose_stands(other_nums)
 
     # 7) 全站映射表 / 索引 / 角色名
     if not a.no_map:
@@ -341,13 +352,18 @@ def cmd_adv(a) -> int:
                     if m:
                         nums.add(m.group(1))
                         need.append(mf.stand_full.get(int(m.group(1))))
+        # 主线 / 活动出场角色多，不额外下包：只把已带到的立绘包合成整套表情
         entries = [mf.index[n] for n in {x for x in need if x} if n in mf.index]
         stages.fetch(entries, a.workers, f"{key} 图片包", skip=True)
         stages.export_images(mf, assets)
         stages.export_standfull(mf, {int(n) for n in nums})
         # 4) 立绘差分合成（与角色剧情同一套落点推导）
         if nums:
-            stages.compose_stands(nums)
+            char_nums, other_nums = select.split_stand_nums(nums)
+            if char_nums:
+                stages.compose_stands_all_packs(sorted(char_nums))
+            if other_nums:
+                stages.compose_stands(other_nums)
 
     if not a.no_map:
         print("\n--- 刷新映射表 ---")
@@ -415,6 +431,7 @@ def cmd_adv_all(a) -> int:
         need.append(mf.stand_bundle(s))
     for n_ in nums:
         need.append(mf.stand_full.get(int(n_)))
+    # 主线 / 活动出场角色多，不额外下包：只把已带到的立绘包合成整套表情
     for _k, vb in voice_jobs:
         need.extend(vb)
     entries = [mf.index[x] for x in {x for x in need if x} if x in mf.index]
@@ -424,7 +441,11 @@ def cmd_adv_all(a) -> int:
     stages.export_images(mf, assets)
     stages.export_standfull(mf, {int(x) for x in nums})
     if nums:
-        stages.compose_stands(nums)
+        char_nums, other_nums = select.split_stand_nums(nums)
+        if char_nums:
+            stages.compose_stands_all_packs(sorted(char_nums))
+        if other_nums:
+            stages.compose_stands(other_nums)
     if not a.no_voice:
         for key, vb in voice_jobs:
             stages.export_adv_voices(key, vb)

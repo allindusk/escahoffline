@@ -717,8 +717,10 @@
          这次也把条展开（并记住"展开"这个选择）。否则点了像没反应。 */
       setJobFold(false);
       connectJobs(true);
+      return true;
     } catch (e) {
       toastMsg('启动失败：' + e.message, true);
+      return false;
     }
   }
 
@@ -893,6 +895,12 @@
    * 不需要下载。
    * 单独成块而不是混在剧情列表里，是因为它和"哪个角色"无关，属于全局前提。
    */
+  /* 「更新目录」按钮（② 剧情安装）的悬停说明：与「⑥ 更新」页的按钮是**同一个
+     功能**，这里只是快捷入口。走 tip.js 的自绘气泡（data-tip），不用原生 title。 */
+  const CATALOG_TIP = '和「⑥ 更新」页的「更新剧情目录」是同一个功能，'
+    + '这里只是快捷入口：刷新剧情列表和角色资料，缺的公共素材也会自动补上；'
+    + '只更新列表，不会下载剧情本身。';
+
   function renderBasePack() {
     const box = $('#basePack');
     if (!box) return;
@@ -1010,7 +1018,18 @@
       (ready ? esc(mfTxt || '已下载')
         : '约 ' + FACT.t('catalog') + ' · 决定"现在有哪些剧情能装"') +
       '</span>' +
-      (ready ? '<span class="st ok">已就绪</span>'
+      (ready
+        ? '<span class="bp-act">' +
+          // 官方上新角色 / 新章节时，用户的第一反应是来这一页搜名字 ——
+          // 搜不到才发现目录是旧的。这里给一个「更新目录」快捷入口：动作与
+          // 「⑥ 更新 → 更新剧情目录」完全相同（同一个 job、同一套刷新）。
+          // 说明走 tip.js 的自绘气泡（data-tip），并配「?」角标做可见标记。
+          (ST.catalogBusy
+            ? '<button type="button" class="st act" id="bpRefreshCatalog" disabled>更新中…</button>'
+            : '<button type="button" class="st act" id="bpRefreshCatalog"'
+              + ' data-tip="' + CATALOG_TIP + '">更新目录</button>') +
+          '<span class="qhint" tabindex="0" data-tip="' + CATALOG_TIP + '">?</span>' +
+          '<span class="st ok">已就绪</span></span>'
         : '<button class="primary" id="bpGet">下载</button>') +
       '</div>' +
 
@@ -1050,21 +1069,20 @@
               + (galHave > 0 ? '补全' : '安装') + '</button>') +
           '</div>'
           /*
-           * ②'' 全部立绘：这些**不在任何剧情包里**。
-           * 用户最常见的误解是"装一部剧情 = 这部剧的立绘都在里面"。实际官方是
-           * 「一套服装一个包」，包内 7~12 张表情，剧本只用其中几张；剩下那批
-           * 永远不会出现在剧情里，所以按引用分发的剧情包永远收不到它们。
-           * 这一项就是补那批：缺的源包才下，然后在本地把全套表情合成出来。
+           * ②'' 全部立绘：补「剧情里没出场的立绘」。
+           * 2026-12-02 起，装剧情会把这个角色的分层包整套下齐、表情整套合成
+           * （见 install.py 的「角色立绘补全」），所以这一项剩下的是：
+           * NPC / 敌人（编号 4xxx / 5xxx，不跟剧情走）、剧情里从未出场的编号，
+           * 以及旧版本装过的剧情还没补齐的那部分。仍然幂等：缺的包才下。
            */
           + (extraVer
             ? '<div class="bp-row"><span class="nm">全部立绘（含剧情里没用到的）' +
               '<span class="st none" style="margin-left:6px">可选</span>' +
-              '<span class="qhint" tabindex="0" data-tip="官方立绘是「一套服装一个包」，每个包里有 7~12 张表情图；'
-              + '剧本每套只用其中几张，剩下那批永远不会出现在剧情里，所以装遍所有剧情也拿不到。'
-              + '另外剧情包不是一个大包，而是上千个小包拼起来的：同一套服装的立绘常常被捆在'
-              + '某部活动剧情里，其中大部分表情并不参与演出。'
-              + '这一项把「任何剧情包都没包含」的部分补齐：缺的包才下载（多数已随剧情装好），'
-              + '再在本机合成全部表情。合成在后台跑，期间可关掉页面。">?</span></span>' +
+              '<span class="qhint" tabindex="0" data-tip="官方立绘是「一套服装一个包」，每个包里有 7~12 张表情图。'
+              + '装角色剧情时，这个角色的服装已经整套下齐、表情整套合成（剧情里没用到的也有）；'
+              + '主线 / 活动里出场的角色只把剧本带到的那些服装补全表情。'
+              + '这一项补的是剧情里从未出场的 NPC / 敌人，以及更早版本装过的剧情还没补齐的那部分。'
+              + '缺的包才下载，再在本机合成全部表情。合成在后台跑，期间可关掉页面。">?</span></span>' +
               '<span class="dim">' +
               '约 589 MB · ' +
               (pub.standExtraOnly
@@ -1108,6 +1126,11 @@
       bg: '背景', bgm: '音乐', sfx: '音效', avatar: '头像',
       banner: '剧情横幅', advfx: '演出特效',
     };
+    /* 剧情目录行的「更新目录」：与「⑥ 更新」页同一个动作（refreshCatalog）。
+       每次重画都会重新生成按钮，所以这里重新绑一次。 */
+    const bpr = $('#bpRefreshCatalog');
+    if (bpr) bpr.onclick = () => refreshCatalog();
+
     const bp = $('#bpPub');
     if (bp) {
       bp.onclick = async () => {
@@ -1548,6 +1571,9 @@
     if (ended.length) {
       ended.forEach(j => { ST._reloaded[j.id] = 1; });
       if (Object.keys(ST._reloaded).length > 200) ST._reloaded = {};
+      /* 更新剧情目录收尾：解除「更新中…」（⑥ 更新页与 ② 剧情安装页的入口共用）。
+         随后 reloadAfterJobs 会重拉目录 / 角色资料并重画列表。 */
+      if (ended.some(j => j.kind === 'manifest')) ST.catalogBusy = 0;
       /* 公共素材（kind=base）收尾：单独重拉一次 public 并重画「基础数据」那几行。
          不等下面那次整体 loadAll —— 整体刷新任何一步失败都会让它白等，
          而这几个数字就是用户判断"能不能开始看"的依据。 */
@@ -3347,17 +3373,29 @@
   }
 
   // ---------------------------------------------------------------- 更新
-  // 「更新」只有一个入口：后端 _refresh_manifest_and_wiki 顺序跑
+  // 「更新」只有一套动作：后端 _refresh_manifest_and_wiki 顺序跑
   // ① 刷新官方清单 ② 更新角色信息。第二步失败不影响第一步。
-  $('#btnRefreshManifest').onclick = () => {
+  // 「⑥ 更新」页的主按钮与「② 剧情安装 → 基础数据 → 剧情目录」的
+  // 「更新目录」共用这里 —— 用户在哪一页发现"没新剧情"，就在哪一页更新。
+  async function refreshCatalog() {
+    if (ST.catalogBusy) return;              // 连点 / 两处同时点：只跑一次
+    ST.catalogBusy = 1;
     const box = $('#manResult');
     if (box) box.textContent = '已开始，进度见底部';
     const w = $('#wikiResult');
     if (w) w.textContent = '';
     const tip = $('#wikiProxyTip');
     if (tip) tip.style.display = 'none';
-    startJob('manifest/refresh', {}, '更新剧情目录');
-  };
+    // 剧情安装页那个小按钮就地给反馈（重画时也会按 catalogBusy 显示「更新中…」）
+    const b = $('#bpRefreshCatalog');
+    if (b) { b.disabled = true; b.textContent = '更新中…'; }
+    const ok = await startJob('manifest/refresh', {}, '更新剧情目录');
+    if (!ok) {                               // 没起来：立刻恢复，别留一个假"更新中"
+      ST.catalogBusy = 0;
+      renderBasePack();
+    }
+  }
+  $('#btnRefreshManifest').onclick = () => refreshCatalog();
   /** 只补角色资料：线路全不通（第二步失败）时的重试入口。
    *  数据仍优先走 GitHub（多线路，与「检查程序更新」共用线路表）。 */
   function wikiSync() {

@@ -276,7 +276,14 @@
         : '<span class="ava-ph">' + esc(ph) + '</span>';
       const meta = META[e.cid] || {};
       const sub = [meta.t || '', e.n + ' 组 / ' + e.imgs + ' 张'].filter(Boolean).join(' · ');
-      rows.push('<div class="char-btn' + on + '" data-k="' + e.key + '">' + media +
+      /* 日期等细节不挂在行上（与 CG 页、播放器侧栏一致）：鼠标移上去看气泡。
+         行上只有"称号 · 组数/张数"，扫列表更清爽（用户 2026-12-02）。 */
+      const dl = (e.any && !e.miss) ? true : ((e.miss && !e.any) ? false : undefined);
+      const tip = ESC.charTipText(e.cid != null ? e.cid : 0, {
+        title: e.name, sub: e.n + ' 组 / ' + e.imgs + ' 张', dl: dl,
+      });
+      rows.push('<div class="char-btn' + on + '" data-k="' + e.key + '"'
+        + ' data-tip-side="right" data-tip="' + esc(tip) + '">' + media +
         '<span class="info"><span class="nm">' + esc(e.name) + '</span>' +
         '<span class="sub">' + esc(sub) + '</span></span></div>');
     }

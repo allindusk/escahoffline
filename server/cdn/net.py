@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ..net import TrustError, open_request
 from .config import UA
 
 DEFAULT_WORKERS = 48
@@ -69,7 +70,7 @@ def head(url: str) -> dict:
     """取响应头（用于判断资源新鲜度）。不抛异常，失败返回空 dict。"""
     req = urllib.request.Request(url, headers={"User-Agent": UA}, method="HEAD")
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with open_request(req, timeout=30) as r:
             return dict(r.headers)
     except Exception:
         return {}
@@ -78,7 +79,7 @@ def head(url: str) -> dict:
 def http_get(url: str, timeout: int = DEFAULT_TIMEOUT) -> bytes:
     """GET 一个 URL，返回原始字节。失败直接抛出，由调用方决定是否重试。"""
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with open_request(req, timeout=timeout) as r:
         return r.read()
 
 
@@ -179,6 +180,9 @@ def fetch_bundle(name: str, size: int, dest: str | None = None,
                 raise ValueError(f"size {have} != {size}")
             os.replace(part, path)         # 原子替换，避免半截文件被当成已完成
             return name, True, size
+        except TrustError:
+            # 证书不通过是"环境问题"，重试 3 次只是白等 9 秒，直接带着中文说明退出。
+            raise
         except Exception as e:             # noqa: BLE001
             last = e
             try:
@@ -232,7 +236,7 @@ def _download_stream(url: str, part: str, size: int, have: int = 0,
         headers["Range"] = f"bytes={have}-"
     req = urllib.request.Request(url, headers=headers)
     lm = ""
-    with urllib.request.urlopen(req, timeout=IDLE_TIMEOUT) as r:
+    with open_request(req, timeout=IDLE_TIMEOUT) as r:
         status = getattr(r, "status", 200)
         if have and status != 206:
             have = 0

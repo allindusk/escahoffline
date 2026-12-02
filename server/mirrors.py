@@ -100,7 +100,7 @@ def _probe_url(url: str, kind: str, timeout: float = 5.0,
             "User-Agent": UA,
             "Range": f"bytes=0-{max(1024, nbytes) - 1}",   # 只取一小段，别真下整页
         })
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.open_request(req, timeout=timeout) as r:
             ttfb = time.time() - t0
             body = r.read(nbytes)
         dt = max(time.time() - t0 - ttfb, 1e-3)
@@ -374,7 +374,7 @@ def quick_check(route: dict, url: str, timeout: float = 6.0) -> bool:
     try:
         req = urllib.request.Request(real, headers={
             "User-Agent": UA, "Range": "bytes=0-2047"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with net.open_request(req, timeout=timeout) as r:
             return len(r.read(512)) > 0
     except Exception:                                          # noqa: BLE001
         return False

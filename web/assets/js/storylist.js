@@ -400,7 +400,8 @@ window.SL = (() => {
       if (i.rar) sub.push('<span class="sl-rar-i" data-r="' + i.rar + '">' + i.rar + '</span>');
       /* 日期三分支（用户 2026-11-25 规则）：
          · Wiki 有实装日 → 「实装 日期」；
-         · 没有实装日、但记了包日期、且编号 >= 100 → 必须写「包日期」，不能叫实装日；
+         · 没有实装日、但记了包日期、且编号 >= 100 → 必须写「资源包日期」，
+           不能叫实装日（也不写「包日期」，用户不知道"包"是什么）；
          · 编号 < 100 的老角色（或没有 p）→ 留空（只参与排序）。 */
       const packLb = ESC.packDateLabel(i.cid);
       if (i.date) sub.push('<span>实装 ' + esc(i.date) + '</span>');

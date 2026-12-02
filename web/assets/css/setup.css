@@ -646,8 +646,15 @@ details.explain li { margin-bottom: 2px; }
 .basepack .bp-row .st.ok { color: #9fe08a; background: #16240f; border-color: #2f4a1e; }
 .basepack .bp-row .st.no { color: #ffcf7a; background: #2a2010; border-color: #57411a; }
 .basepack .bp-row .st.none { color: #6b7c90; background: none; border-color: #2a3520; }
-/* 已就绪 + 一个低调的「更新」文字按钮（官方上新后点它只补差异） */
+/* 已就绪 + 一个「更新目录」按钮（官方上新后点它只刷新列表，不下载剧情）。
+   按钮沿用状态徽标的尺寸与圆角，只换成"可点"的配色，和「已就绪」并排不打架。 */
 .basepack .bp-act { display: inline-flex; align-items: center; gap: 8px; }
+.basepack .bp-row .st.act { background: none; color: #9fc2e8;
+  border-color: #35506b; cursor: pointer; font: inherit;
+  font-size: 14px; padding: 2px 9px; border-radius: 10px; }
+.basepack .bp-row .st.act:hover { color: #dff0ff; border-color: #4a7ba6; background: #14202b; }
+.basepack .bp-row .st.act[disabled] { color: #56616e; border-color: #2a3520;
+  background: none; cursor: default; }
 .basepack .linky { background: none; border: none; padding: 0 2px; cursor: pointer;
   color: #7c8fa5; font-size: 14px; text-decoration: underline dotted; }
 .basepack .linky:hover { color: #9fe0ff; }

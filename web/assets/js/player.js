@@ -643,6 +643,32 @@ function wipeIn(img, motion, ms) {
   clipSet(img, 'inset(0 0 0 0)');
 }
 
+/* ================= 缺画面素材（黑屏）要说出来 =================
+ * 序章第1段 101–103 句那种黑屏是**剧本自己**的演出（先 HideEventCg，背景早在
+ * 第26句就 HideBackground 了），属于原作画面，不用管。
+ * 真正会被当成"黑屏 bug"的是另一种：这句该显示 CG / 背景，但素材没导出
+ * —— 安装时图片包没下全、imgmap 里没这个键、文件被清理或杀毒删掉。这时舞台
+ * 一张图都没有，只剩字幕，用户完全分不清是自己没下素材还是程序坏了
+ * （2026-12-02 用户反馈「序章第1段109句黑屏只有字幕」实测就是这样：把
+ *   web/media/img/cg/83438378_35303038_8BA492CA_8261_824F824F.jpg 挪走，
+ *   第109句立刻变成纯黑 + 字幕，挪回来就正常）。
+ * 所以只报「有指令却没有图」：一次性 toast + 落 app.log（带素材名，能直接对上
+ * 是哪个文件）。剧本自己清空画面（key 为空）不报。 */
+const MISS_ART = new Set();
+function warnMissingArt(kind, key) {
+  if (!key) return;
+  const tag = kind + '|' + key;
+  if (MISS_ART.has(tag)) return;
+  MISS_ART.add(tag);
+  const what = kind === 'cg' ? 'CG' : '背景';
+  try {
+    ESC.reportError('warn', `缺画面素材（${what}）: ${key}`, 'player');
+  } catch (e) { /* 上报失败不能影响播放 */ }
+  if (MISS_ART.size <= 3) {          // 缺很多图时别把屏幕刷满
+    toast(`缺少画面素材（${what}），这里只有字幕 —— 到「剧情安装」重装这部剧可补回`);
+  }
+}
+
 /** 往某个图层画一张图（背景 / CG 共用）：同图复用、换图交叉淡入或 Wipe */
 function setLayerImage(kind, sel, id, fade, motion, soft) {
   const L = $(sel), st = VIS[kind];
@@ -651,6 +677,7 @@ function setLayerImage(kind, sel, id, fade, motion, soft) {
   const ms = Math.max(fade || 0, 0) * 1000;
   st.hit = true;
   if (!key || !list.length) {
+    if (key) warnMissingArt(kind, key);   // 有指令、没有可用的图 → 这就是黑屏的来源
     /* 清空也要遵守剧本 Time：HideEventCg 全站 955 条里 882 条 Time=0.75，
        以前这里一帧 innerHTML=''，整屏 CG 直接消失、露出背景 —— 自动播放
        和手动逐句都一样"啪"地闪一下。跳转重放默认仍直接清（瞬时恢复现场），
@@ -722,8 +749,13 @@ function setLayerImage(kind, sel, id, fade, motion, soft) {
   if (img.complete && img.naturalWidth) reveal();
   else {
     img.addEventListener('load', reveal, { once: true });
-    // 候选链走完仍加载不出来才算失败，避免中途误撤旧图
-    img.addEventListener('error', () => { if (!(img.dataset.chain || '').length) reveal(); }, { once: true });
+    /* 候选链走完仍加载不出来才算失败，避免中途误撤旧图；
+       同时这也是"素材文件缺失"的最终证据（见 warnMissingArt）。 */
+    img.addEventListener('error', () => {
+      if ((img.dataset.chain || '').length) return;   // 还有候选：applyChain 会换下一张
+      warnMissingArt(kind, key);
+      reveal();
+    });
     setTimeout(reveal, 2500);              // 兜底：别让旧图永远压在台上
   }
   return instant ? Promise.resolve() : wait(ms);
@@ -7098,13 +7130,25 @@ function saveSrc() {
   if (window.UD && window.UD.syncPref) window.UD.syncPref('ui', 'src', SRC);
   try { localStorage.setItem(SRC_KEY, SRC); } catch (e) { }
 }
-const S = { key: null, kind: 'char', char: null, data: null, voiceRes: 0 };
+const S = { key: null, kind: 'char', char: null, data: null, voiceRes: 0, base: 0 };
 
 /** 按 key 取 advindex 条目：**优先整包条目**（没有 part 的），
     因为序章会以「同一 key + part」的形式额外挂几条别名。 */
 function advByKey(key) {
   return ADV.find(a => a.key === key && !Number.isInteger(a.part))
     || ADV.find(a => a.key === key);
+}
+
+/** 序章别名对应的播放窗口：advindex 里同一个 key 可以挂多条（adv_op 的
+ *  「第1/2/3部 序章」），条目的 part = 在整包里的起始段、parts = 本部占的段数。
+ *  返回 {start, n, title}；不是别名条目（普通剧情 / 「开场」整包）返回 null = 播全包。
+ *  段号传整包绝对下标；落在窗口内部任意一段也算命中，便于 ?part= 深链。 */
+function advSpan(key, part) {
+  if (!Number.isInteger(part)) return null;
+  const a = ADV.find(x => x.key === key && Number.isInteger(x.part)
+    && part >= x.part && part < x.part + Math.max(1, +x.parts || 1));
+  if (!a) return null;
+  return { start: a.part, n: Math.max(1, +a.parts || 1), title: a.title || '' };
 }
 
 /** 剧情标题（用于列表与复制定位信息）。
@@ -7220,16 +7264,23 @@ function stateText(st, manga) {
   return '可播放';
 }
 
-/** 播放进度提示：「第2/5段 45%」；其他视图按"话"取，段对不上就不显示 */
-function progHTML(key, part, totalParts) {
+/** 播放进度提示：「第2/5段 45%」；其他视图按"话"取，段对不上就不显示。
+ *  base：序章别名条目在整包里的起始段（adv_op 一个文件装了第1/2/3部序章）。
+ *  传了它就按窗口内的相对段号显示 —— 整包的第 3 段在「第2部 序章」这一行里
+ *  是「第1/1段」，不该显示成「第3/1段」。 */
+function progHTML(key, part, totalParts, base) {
   const rec = UD ? UD.prog(key) : null;
   if (!rec) return '';
+  const rel = (base == null) ? rec.p : rec.p - base;
   if (part != null && rec.p !== part) return '';
-  const seg = (totalParts && totalParts > 1) ? `第${rec.p + 1}/${totalParts}段 `
-    : (rec.p > 0 ? `第${rec.p + 1}段 ` : '');
+  if (part == null && base != null
+    && (rel < 0 || rel >= (totalParts || 1))) return '';
+  const seg = (totalParts && totalParts > 1) ? `第${rel + 1}/${totalParts}段 `
+    : (rel > 0 ? `第${rel + 1}段 ` : '');
   // data-tp 记住总段数：播放中要就地刷新这行进度，格式不能变
   return `<span class="pg" data-tp="${totalParts || 0}"`
-    + ` title="上次看到：第 ${rec.p + 1} 段，第 ${UD.lineNo(rec)} 句 / 共 ${rec.n} 句">`
+    + ` data-bp="${base == null ? '' : base}"`
+    + ` title="上次看到：第 ${rel + 1} 段，第 ${UD.lineNo(rec)} 句 / 共 ${rec.n} 句">`
     + `${seg}${UD.progPct(rec)}%</span>`;
 }
 
@@ -7242,17 +7293,24 @@ function syncRowProg() {
   if (!box) return;
   const rec = UD.prog(ST.key);
   if (!rec) return;
+  const absPart = ST.part + (S.base || 0);     // 进度里存的是整包绝对段号
   box.querySelectorAll(`.char-btn[data-key="${ST.key}"]`).forEach(row => {
     const part = row.dataset.part == null ? null : +row.dataset.part;
-    if (part != null && part !== ST.part) return;
-    const pg = row.querySelector('.sub .pg');
+    const pg0 = row.querySelector('.sub .pg');
+    const tp = pg0 ? (+pg0.dataset.tp || 0) : 0;
+    // 序章别名行覆盖一整段窗口（tp 段），播放窗口内任一段都要更新；其他行精确匹配
+    if (part != null && (tp ? (absPart < part || absPart >= part + tp)
+      : part !== absPart)) return;
+    const pg = pg0;
     if (!pg) return;
-    const tp = +pg.dataset.tp || 0;
-    const seg = (tp > 1) ? `第${rec.p + 1}/${tp}段 ` : (rec.p > 0 ? `第${rec.p + 1}段 ` : '');
+    // 序章别名行按窗口内相对段号显示（见 progHTML 的 base）
+    const base = (pg.dataset.bp == null || pg.dataset.bp === '') ? null : +pg.dataset.bp;
+    const rel = base == null ? rec.p : rec.p - base;
+    const seg = (tp > 1) ? `第${rel + 1}/${tp}段 ` : (rel > 0 ? `第${rel + 1}段 ` : '');
     pg.textContent = `${seg}${UD.progPct(rec)}%`;
     // aria-label 而不是 title：行上已有 #bnrTip，title 会多弹一个浏览器白气泡
     pg.setAttribute('aria-label',
-      `上次看到：第 ${rec.p + 1} 段，第 ${UD.lineNo(rec)} 句 / 共 ${rec.n} 句`);
+      `上次看到：第 ${rel + 1} 段，第 ${UD.lineNo(rec)} 句 / 共 ${rec.n} 句`);
   });
 }
 
@@ -7295,11 +7353,14 @@ function noteProgress() {
   if (!UD || !ST.key || ST.curMsgIdx == null || !ST.lineMap) return;
   const line = ST.lineMap[ST.curMsgIdx];
   if (line == null) return;
-  if (_progTitleKey !== ST.key) {
-    _progTitleKey = ST.key;
-    _progTitle = storyTitle(ST.key);
+  if (_progTitleKey !== ST.key + '|' + (S.aliasTitle || '')) {
+    _progTitleKey = ST.key + '|' + (S.aliasTitle || '');
+    // 序章别名有自己的标题（第1/2/3部 序章），不能记成整包的「开场动画」
+    _progTitle = S.aliasTitle || storyTitle(ST.key);
   }
-  UD.setProg(ST.key, ST.part, ST.curMsgIdx, line, ST.allLines.length, _progTitle);
+  // 进度一律存整包绝对段号：序章别名把 S.data.parts 裁成了窗口，ST.part 是窗口内下标
+  UD.setProg(ST.key, ST.part + (S.base || 0), ST.curMsgIdx, line,
+    ST.allLines.length, _progTitle);
   syncRowProg();
 }
 
@@ -7454,9 +7515,16 @@ async function loadCloudChars() {
 function refreshSelection() {
   const box = $('#charList');
   if (!box) return;
+  const absPart = ST.part + (S.base || 0);
   box.querySelectorAll('.char-btn').forEach(el => {
     const pt = el.dataset.part;
-    const okPart = (pt === undefined) || (+pt === ST.part);
+    let okPart = true;
+    if (pt !== undefined) {
+      const p = +pt;
+      // 序章别名行覆盖一段窗口（adv_op 的第1/2/3部序章），窗口内任一段都算选中
+      const span = advSpan(el.dataset.key, p);
+      okPart = span ? (absPart >= p && absPart < p + span.n) : (absPart === p);
+    }
     el.classList.toggle('on', el.dataset.key === S.key && okPart);
   });
 }
@@ -8032,7 +8100,7 @@ function renderOtherGroups(box, filter = '', opt = {}) {
     if (!open) return;
     eps.forEach(e => {
       const d = document.createElement('div');
-      const on = (S.key === e.k) && (ST.part === e.i);
+      const on = (S.key === e.k) && (ST.part + (S.base || 0) === e.i);
       const hv = epHasVoice(e);
       // .nov = 本话没有语音：挂徽标，并让 CSS 允许这一行的「句数 / 无语音」折行
       d.className = 'char-btn ep' + (on ? ' on' : '') + (hv ? '' : ' nov');
@@ -8296,7 +8364,7 @@ function advItem(a) {
     `<span class="sub"><span>${a.parts} 段</span><span>${a.lines} 句</span>` +
     `<span>${vnote}</span>` +
     (isManga ? '<span class="badge manga">漫画</span>' : '') +
-    progHTML(a.key, null, a.parts) +
+    progHTML(a.key, null, a.parts, startPart) +
     (st === 'missing' ? '<span class="badge nodl">未下载</span>' : '') +
     (emptyPack ? '<span class="badge soft">空包</span>' : '') +
     `</span>` +
@@ -8313,8 +8381,10 @@ function advItem(a) {
       + `<dt>语音</dt><dd>${vnote}</dd>`
       + (a.first ? `<dt>首句</dt><dd>${esc(a.first)}</dd>` : '')
       + `<dt>状态</dt><dd>${stateText(st, isManga)}</dd>`
-      + (rec ? `<dt>上次看到</dt><dd>第 ${rec.p + 1} 段 · 第 ${UD.lineNo(rec)}/${rec.n} 句`
-        + `（${UD.progPct(rec)}%，${UD.ago(rec.ts)}）</dd>` : '')
+      + (rec && (startPart === null
+        || (rec.p >= startPart && rec.p < startPart + (a.parts || 1)))
+        ? `<dt>上次看到</dt><dd>第 ${rec.p - (startPart || 0) + 1} 段 · 第 ${UD.lineNo(rec)}/${rec.n} 句`
+          + `（${UD.progPct(rec)}%，${UD.ago(rec.ts)}）</dd>` : '')
       + `</dl>`;
   });
   // 主线/活动按"整部剧情"收藏（一部的所有段算一个）
@@ -8693,19 +8763,20 @@ async function openStory(key, opt) {
   S.kind = isCharKey(key) ? 'char' : String(key).split('_')[1];
   S.voiceRes = isCharKey(key) ? 1
     : ((advByKey(key) || {}).voiceRes || 0);
+  S.base = 0;                 // 序章窗口在整包里的起始段（见下方 advSpan）
+  S.aliasTitle = '';          // 序章别名自己的标题（adv_op 的三个序章共用 key）
   ST.char = S.char;
   ST.key = key;
   sessionStorage.setItem('story', key);
   // 只切换高亮，不重建列表（重建会把 scrollTop 归零 → 点一下滚回顶部）
   refreshSelection();
-  try { S.data = await loadStoryData(key); }
+  let full;
+  try { full = await loadStoryData(key); }
   catch (e) { await Dlg.alert(e.message); return; }
   // 先把这部剧情的译文拉下来（失败也只是没译文），再开工，避免第一句先闪日文
   await L10N.loadStory(key);
   $('#empty')?.remove();
   // ?part=1 表示第 1 段（界面口径），内部索引再减 1
-  // opt.noPlay：只加载数据不开始播（脚本化加载时用，避免先白播一段）
-  if (opt && opt.noPlay) return;
   /* 从哪一段开始，优先级：
    *   1) 侧栏点了具体某一话（opt.part，0 基）—— 用户点的是哪段就播哪段；
    *   2) URL 里的 ?part=（1 基，分享链接 / 测试钩子）；
@@ -8715,10 +8786,31 @@ async function openStory(key, opt) {
   const rec = UD ? UD.prog(key) : null;
   // 上次这一段已经看完了 → 当"从头再看"，别停在最后一段的第一句
   const recDone = !!(rec && rec.n && rec.l >= rec.n - 1);
-  const want = (opt && Number.isInteger(opt.part)) ? opt.part + 1
-    : (qp || (rec && !recDone ? rec.p + 1 : 1));
+  /* 明确指定段号时（侧栏点了某一条 / ?part=），按 advindex 的别名条目裁窗口：
+     序章包 adv_op 一个文件里装着三部序章，条目 part/parts 说明"从第几段起、共
+     几段"。不裁的话打开「第1部 序章」会把整包 5 段（含第2/3部）全列成段标签。
+     没有明确段号（「教程 / 开场」里的整包 adv_op）就照旧播全包。 */
+  const span = advSpan(key,
+    (opt && Number.isInteger(opt.part)) ? opt.part : (qp ? qp - 1 : null));
+  /* 点的是序章这种"一部含多段"的别名条目时，进度落在窗口内就接着看那一部
+     上次看到的那一段（第1部序章 2 段，不该永远重播第1段）；看完了才从头。 */
+  const inWin = !!(span && rec && !recDone
+    && rec.p >= span.start && rec.p < span.start + span.n);
+  const wantAbs = (opt && Number.isInteger(opt.part))
+    ? (inWin ? rec.p : opt.part)
+    : (qp ? qp - 1 : (rec && !recDone ? rec.p : 0));
+  S.base = span ? span.start : 0;
+  S.aliasTitle = span ? span.title : '';
+  S.data = span
+    ? Object.assign({}, full, {
+      parts: full.parts.slice(span.start, span.start + span.n),
+    })
+    : full;
+  // opt.noPlay：只加载数据不开始播（脚本化加载时用，避免先白播一段）
+  if (opt && opt.noPlay) return;
   // fresh：换了剧情就清空舞台（背景/CG/立绘），不能沿用上一部剧情的画面
-  playPart(Math.min(Math.max(want - 1, 0), S.data.parts.length - 1), { fresh: true });
+  playPart(Math.min(Math.max(wantAbs - S.base, 0), S.data.parts.length - 1),
+    { fresh: true });
 }
 
 function openChar(id) { return openStory('char_' + id); }
@@ -9017,7 +9109,9 @@ const SHARE_SHOT = 2;
 const SHARE_MAX_PICK = 20;   // 一次最多拼 20 句（再多图会长到没法看）
 
 function shareStoryTitle() {
-  return (window.ESC && ESC.storyTitle && ESC.storyTitle(ST.key || ''))
+  // 序章别名用条目自己的标题（第1/2/3部 序章），别退回整包的「开场动画」
+  return S.aliasTitle
+    || (window.ESC && ESC.storyTitle && ESC.storyTitle(ST.key || ''))
     || (S.data && S.data.title) || '剧情';
 }
 

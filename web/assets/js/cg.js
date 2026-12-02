@@ -392,13 +392,9 @@ function renderCharList(box) {
 
   for (const c of list) {
     const d = el('div', 'char-btn' + (curChar === c.id ? ' on' : ''));
-    /* 按日期排序时把日期显示出来，否则看不出排序依据。
-       · 有 Wiki 实装日 → 直接显示日期（沿用原样）；
-       · 只有「包日期」→ 必须带上前缀，不能让人以为是实装日；
-         编号 < 100 的老角色一律不显示（只参与排序，用户 2026-11-25 要求）。 */
-    const packLb = ESC.packDateLabel(c.id);
-    const dTxt = !sortBy.startsWith('date') ? ''
-      : (c.d ? ' · ' + c.d : (packLb ? ' · ' + packLb : ''));
+    /* 日期（实装日 / 资源包日期）不再挂在行上：行里常年挤着"组数 · 张数 · 日期"，
+       扫列表很吵，而日期只在按日期排序时才有用。改成和播放器侧栏一样，
+       鼠标移上去由 tip.js 的气泡显示完整详情（含日期 / 稀有度 / 资源状态）。 */
     // 头像看**头像素材**是否已下载（公共素材里 378 张），不能只看剧情装没装；
     // 否则只装少数角色时其余全变首字色块，像是"头像没加载"。
     // 但"整层下过"不等于"这个角色有图"：官方刚上新时 384/385 仍算齐，
@@ -411,7 +407,13 @@ function renderCharList(box) {
         ? `<img alt="" loading="lazy">`
         : `<span class="ava-ph">${(c.zh || c.name || '?').trim().slice(0, 1)}</span>`) +
       `<span class="info"><span class="nm">${c.name}</span>` +
-      `<span class="sub">${c.zh ? c.zh + ' · ' : ''}${c.t ? c.t + ' · ' : ''}${c.groups.length} 组 / ${c.total} 张${dTxt}</span></span>`;
+      `<span class="sub">${c.zh ? c.zh + ' · ' : ''}${c.t ? c.t + ' · ' : ''}${c.groups.length} 组 / ${c.total} 张</span></span>`;
+    d.dataset.tipSide = 'right';       // 浮窗靠右（同播放器侧栏），别盖住正在扫的列表
+    d.dataset.tip = ESC.charTipText(c.id, {
+      title: c.name,
+      sub: `${c.groups.length} 组 / ${c.total} 张`,
+      dl: dlHave(c.id),
+    });
     // 必须走候选链：头像实际是 .png，只写死一个 src 会 404 且不会回退。
     // 取图推迟到这一行快进视野（侧栏几百行同时取图会顶住整页）
     if (have) {
