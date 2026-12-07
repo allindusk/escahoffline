@@ -23,8 +23,8 @@ import time
 import traceback
 import urllib.parse
 
-from . import (exports, facts, jobs, log as applog, marks, media, mirrors, packs,
-               paths, prefs, proc, space, updater, videxport)
+from . import (clipfile, exports, facts, jobs, log as applog, marks, media,
+               mirrors, packs, paths, prefs, proc, space, updater, videxport)
 from .cdn import install as cdn_install
 from .cdn import manifest as cdn_manifest
 from .cdn import stages as cdn_stages
@@ -243,7 +243,7 @@ def run_install(job, units: list[str], workers: int = 32,
             bd["story"] += 1
         if "语音缺" not in m and state != "missing":
             bd["voice"] += 1
-        if "立绘引用缺" not in m and "立绘包未下载" not in m:
+        if "立绘引用缺" not in m and "立绘包未下载" not in m and "全身立绘缺" not in m:
             bd["stand"] += 1
 
     for i, u in enumerate(units, 1):
@@ -263,7 +263,11 @@ def run_install(job, units: list[str], workers: int = 32,
             try:
                 r = cdn_install.install_extras(u, job, workers)
                 ok.append(r)
-                _tally(u, "ready", [])
+                # 缺的附加素材没补上（例如全身立绘导出失败）不能算「立绘就绪」，
+                # 否则结论写「立绘 3/3」，界面却还挂着「补全立绘」按钮。
+                miss = [k for k in extra if k not in (r.get("extras") or [])]
+                _tally(u, "ready", ["全身立绘缺" if k == "full" else k
+                                    for k in miss])
             except Exception as e:                             # noqa: BLE001
                 failed.append({"unit": u, "error": str(e)[:300]})
                 job.log(f"[{u}] 补附加素材失败：{e}")
@@ -278,7 +282,10 @@ def run_install(job, units: list[str], workers: int = 32,
             try:
                 r = cdn_install.install_extras(u, job, workers)
                 ok.append(r)
-                _tally(u, "soft-missing", ["语音缺"])
+                miss = [k for k in extra if k not in (r.get("extras") or [])]
+                _tally(u, "soft-missing",
+                       ["语音缺"] + ["全身立绘缺" if k == "full" else k
+                                     for k in miss])
             except Exception as e:                             # noqa: BLE001
                 failed.append({"unit": u, "error": str(e)[:300]})
                 job.log(f"[{u}] 补附加素材失败：{e}")
@@ -1483,21 +1490,46 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     "needManifest": True,
                     "units": {"char": [], "adv": []},
                     "state": cdn_install.local_units(),
+                    "full": {},
                     "sd": {},
                 })
             try:
                 u = cdn_install.list_units()
             except Exception as e:                             # noqa: BLE001
                 return self._err(e)
-            return self._json({"units": u,
-                               # 2026-11-16：SD 整体停用，不再返回 sd 状态图
-                               # "sd": cdn_install.sd_state_map(),
-                               "vo": cdn_install.voice_state_map(),
-                               "state": cdn_install.unit_status_map()})
+            return self._json({
+                "units": u,
+                # 2026-11-16：SD 整体停用，不再返回 sd 状态图
+                # "sd": cdn_install.sd_state_map(),
+                "vo": cdn_install.voice_state_map(),
+                "state": cdn_install.unit_status_map(),
+                # 全身立绘：{角色id: ready/missing}。只列清单里真有包的 SSR/SR/R。
+                "full": cdn_install.profile_state_map(),
+            })
         return self._err("unknown api", 404)
 
     # ---------------- POST
     def _api_post(self, path: str):
+        if path == "/api/share/copy":
+            # 把分享图当**文件**放进 Windows 剪贴板（CF_HDROP，见 server/clipfile.py）。
+            # 和资源管理器 Ctrl+C 同一个表示：粘到 QQ/微信/资源管理器拿到的是
+            # 原样的 .webp 文件（用户 2026-12-03 实测确认这条才有 webp）。
+            if not _is_local_client(self.client_address):
+                return self._err("只有本机页面才能用系统剪贴板", 403)
+            raw = (self._body() or {}).get("_raw") or b""
+            if not raw:
+                return self._err("没有收到图片数据")
+            mime = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+            self._body_note = "%dB 分享图 %s" % (len(raw), mime or "?")
+            try:
+                p = clipfile.stage(raw, self._q().get("name") or "")
+                clipfile.put_file(p)
+            except ValueError as e:                            # 内容/体积不对
+                return self._err(str(e), 400)
+            except Exception as e:                             # noqa: BLE001
+                return self._err("复制到剪贴板失败：%s" % e, 500)
+            return self._json({"ok": True, "name": os.path.basename(p),
+                               "size": len(raw)})
         if path == "/api/marks":
             b = self._body()
             if not isinstance(b, dict):
@@ -1533,6 +1565,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if miss:
                 return self._err("缺少安装组件：" + "、".join(miss)
                                  + "。到「剧情安装」页点「自动安装依赖」，装完再重试")
+            # 同一部剧情已经在装 / 补里 → 不再排第二份。两批任务同时写同一个
+            # 角色的资源会互相覆盖；用户连点「开始安装」时底部条里其实已经有
+            # 一条在跑了，直接说清楚比再排一个任务好（2026-12-07 反馈）。
+            busy = jobs.holders(sel)
+            if busy:
+                who = "、".join(f"{x['unit']}（{x['title']}）" for x in busy[:3])
+                return self._err(f"{who} 正在跑，等它结束后再安装或补全", 409)
             workers = int(b.get("threads") or 32)
             workers = max(1, min(64, workers))
             voice = bool(b.get("voice", True))
@@ -2110,6 +2149,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 LAN_INFO = {"ip": None, "port": None}
 
 
+def _is_local_client(addr) -> bool:
+    """这次请求是不是**这台电脑上**的页面发来的（回环地址）。
+
+    用途：让后端把分享图写进 Windows 剪贴板。手机/平板通过局域网地址打开
+    页面时，后端跑在 PC 上，写进 PC 的剪贴板对手机上的人毫无意义（他自己的
+    剪贴板里什么都没变，只会以为"复制坏了"），所以要挡住。
+    """
+    try:
+        ip = str(addr[0])
+    except Exception:                                          # noqa: BLE001
+        return False
+    return (ip.startswith("127.") or ip in ("::1", "localhost")
+            or ip.startswith("::ffff:127."))
+
+
 def _lan_ip() -> str | None:
     """best-effort 取本机局域网 IP（手机能访问的那个），失败返回 None。
 
@@ -2360,6 +2414,14 @@ def serve(host: str = "127.0.0.1", port: int = 8000) -> int:
                             tag="meta")
         except Exception as e:                                 # noqa: BLE001
             applog.debug("推定实装日清理跳过（不影响使用）：%s" % e, tag="boot")
+        # 分享图的临时文件（"复制图片"时落到 userdata/share 再写进剪贴板）：
+        # 用户要求下次启动清空，别越攒越多。清掉后上一次复制的图就粘不出来了。
+        try:
+            _n_share = clipfile.cleanup()
+            if _n_share:
+                applog.debug("分享临时图：清掉 %d 个" % _n_share, tag="share")
+        except Exception as e:                                 # noqa: BLE001
+            applog.debug("分享临时图清理跳过（不影响使用）：%s" % e, tag="share")
     # 本机媒体清单：每次启动按磁盘重扫头像/剧情横幅（两次 listdir，毫秒级）。
     # 前端只请求清单里有的图 —— 纯净包刚启动、官方新角色还没装素材时，
     # 那一行直接画首字色块，不再对不存在的图发请求刷 404。

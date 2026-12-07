@@ -1017,11 +1017,11 @@ def _char_id(unit: str):
 
 
 def unit_extras_missing(unit: str) -> list[str]:
-    """这部剧情**已经装好**、但还缺哪些"附加素材"（``sd`` / ``voice``）。
+    """这部剧情**已经装好**、但还缺哪些"附加素材"（``voice`` / ``full``）。
 
     为什么需要它：``run_install`` 碰到 ``ready`` 就直接跳过（免得重跑 20 分钟），
-    可老用户的 SD / 音声是这两个版本才有的 —— 于是"勾上 381 部补 SD"变成了
-    全部跳过、界面一直显示「缺 SD 素材」（2026-11-15 反馈）。
+    可老用户的 SD / 音声 / 全身立绘是后来才有的 —— 于是"勾上全部补附加素材"
+    变成了全部跳过、界面一直显示缺失（2026-11-15 反馈）。
     """
     cid = _char_id(unit)
     if cid is None:
@@ -1037,6 +1037,11 @@ def unit_extras_missing(unit: str) -> list[str]:
             # 页面就是「378/385」那种数字，补全也不会亮（2026-11-15 反馈）。
             if not _voice_installed(cid, _voice_map_ids()):
                 out.append("voice")
+        # 全身立绘：清单里有这个角色的包、本机还没解出成品 → 批量补齐时也算一项。
+        if (select.rarity_allowed(cid)
+                and mf.profile_stand.get(cid)
+                and str(cid) not in _profile_ids()):
+            out.append("full")
     except Exception:                                            # noqa: BLE001
         return out
     return out
@@ -1083,9 +1088,76 @@ def install_extras(unit: str, job=None, workers: int = 32) -> dict:
     except Exception as e:                                       # noqa: BLE001
         if job is not None:
             job.log(f"   战斗语音失败：{str(e)[:120]}")
+    try:
+        if (select.rarity_allowed(cid)
+                and mf.profile_stand.get(cid)
+                and str(cid) not in _profile_ids()):
+            if job is not None:
+                job.log("   全身立绘")
+            _install_profile_stand(mf, cid, job, workers)
+            done.append("full")
+    except Exception as e:                                       # noqa: BLE001
+        if job is not None:
+            job.log(f"   全身立绘失败：{str(e)[:120]}")
     # 立绘分组表跟 SD / 音声无关，补附加素材时不用重扫 1.9 万张立绘；
     # 整批结束由 run_install 统一重建一次即可。
     return {"unit": unit, "extras": done}
+
+
+def _profile_ids() -> set[str]:
+    """本机已经解包了全身立绘的角色 id（原图 / 超分层都算）。"""
+    out = set()
+    pat = re.compile(r"^stand_(\d+)_[A-Za-z0-9]+\.(?:webp|png)$")
+    for base in (config.IMG, config.IMG_X2):
+        d = os.path.join(base, stages.PROFILE_SUBDIR)
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for n in names:
+            m = pat.match(n)
+            if m:
+                out.add(str(int(m.group(1))))
+    return out
+
+
+def _install_profile_stand(mf, cid, job=None, workers: int = 32) -> dict:
+    """下载并解包一个角色的全身立绘（不刷新索引，批处理最后统一刷）。"""
+    b = mf.profile_stand.get(cid)
+    if not b:
+        raise _E("E-NOBUNDLE", f"官方清单里没有角色 {cid} 的全身立绘包")
+    stages.fetch(_entries(mf, [b]), workers, f"全身立绘 {cid}",
+                 skip=True, pause_event=_pe(job), job=job)
+    path = net.bundle_path(b)
+    if not os.path.exists(path):
+        path = os.path.join(config.FILES_IMG, b)
+    if not os.path.exists(path):
+        raise _E("E-DL", f"全身立绘包没下下来：{b}（检查网络后重试）")
+    r = stages.export_profile_stands(mf, {cid}, job=job)
+    if not r.get("new") and not r.get("skip"):
+        raise _E("E-UNPACK", f"全身立绘包解不开：{b}"
+                            "（重下一遍这个角色，或等下一个版本）")
+    return {"cid": cid, **r}
+
+
+def profile_state_map() -> dict[str, str]:
+    """``角色 id -> ready/missing``：全身立绘装没装（只列清单里真有包的）。
+
+    前端据此给角色行打「缺全身立绘」标签（和「缺音声」一样，补全走
+    「勾上这一行 → 开始安装」，不单独挂按钮）。老版本用户升级后这个映射
+    自然会全是 ``missing``，不需要任何迁移脚本。
+    """
+    try:
+        mf = select.Manifest(ensure_manifest())
+    except Exception:                                          # noqa: BLE001
+        return {}
+    have = _profile_ids()
+    out = {}
+    for cid in mf.profile_stand:
+        if not select.rarity_allowed(cid):
+            continue
+        out[str(int(cid))] = "ready" if str(int(cid)) in have else "missing"
+    return out
 
 
 def _install_voice(mf, cid, job=None, workers: int = 32) -> dict:
@@ -2460,6 +2532,10 @@ def uninstall(unit: str, drop_cache: bool = False, job=None) -> dict:
                 for p in glob.glob(os.path.join(media_root, sub, "stand",
                                                 f"stand_{n}_*")):
                     _rm(p)
+            # 全身立绘按角色独占：装剧情时一起解包的，卸载要一起删。
+            for p in glob.glob(os.path.join(media_root, sub, "profile",
+                                            f"stand_{cid:05d}_*")):
+                _rm(p)
 
     out = {"unit": unit, "files": files, "bytes": freed}
     if job is not None:
@@ -2517,6 +2593,7 @@ def _used_bundles(mf, key: str) -> set:
     # 下次重装又要重下。主线 / 活动不额外下包，所以不用管。
     if key.startswith("char_"):
         names.update(select.stand_packs_of(mf, {key[5:]}))
+        names.add(_bname(mf.profile_stand_bundle(int(key[5:]))))
     return {n for n in names if n}
 
 
@@ -2742,6 +2819,9 @@ def _unit_bytes(mf, key: str, pending: bool = False) -> int:
                         full = mf.stand_full.get(int(mk.group(1)))
                         if full:
                             need.append(_bname(full))
+            prof = mf.profile_stand_bundle(cid)
+            if prof:
+                need.append(_bname(prof))
             need = sorted({n for n in need if n})
             sz += _sz_of(mf, need, pending)
             return sz
@@ -3005,6 +3085,15 @@ def _install_char(mf, cid, job, workers, voice, image, maps, force,
         # NPC / 敌人（4xxx / 5xxx）完全不在此列，仍归「全部立绘」。
         full_stand = select.stand_packs_of(mf, {str(cid)})
         need.extend(full_stand)
+        # 全身立绘（资料图）也随剧情一起下：一个角色一个包，约 0.4–0.7 MB。
+        # 只对 SSR/SR/R 生效；官方以后若加别的稀有度，不能默认也拿。
+        prof_b = mf.profile_stand_bundle(cid)
+        if prof_b:
+            need.append(prof_b)
+        elif not select.rarity_allowed(cid):
+            if job is not None:
+                job.log(f"   全身立绘跳过：{select.char_rarity(cid) or '未知'}"
+                        "（只装 SSR / SR / R）")
         need = sorted({n for n in need if n})
         _sz = sum(int((mf.index.get(n) or {}).get("size") or 0) for n in need)
         if job is not None:
@@ -3016,6 +3105,9 @@ def _install_char(mf, cid, job, workers, voice, image, maps, force,
                 job.log(f"   其中这个角色的立绘 {len(full_stand)} 个包 / "
                         f"{_fsz / 1048576:.1f} MB：服装会整套装上"
                         f"（含剧情里没出现的）")
+            if prof_b:
+                _psz = int((mf.index.get(prof_b) or {}).get("size") or 0)
+                job.log(f"   全身立绘 1 个包 / {_psz / 1048576:.1f} MB")
         stages.fetch(_entries(mf, need), workers, f"char{cid} 图片包", skip=True, pause_event=_pe(job), job=job)
         ex = stages.export_images(mf, assets)
         if job is not None:
@@ -3030,6 +3122,15 @@ def _install_char(mf, cid, job, workers, voice, image, maps, force,
                 job.log(f"   ⚠ {ex['fail']} 张图解不出来：包不完整，或图片格式"
                         "当前版本不认识 —— 重装这部剧会重新下载这些包")
         stages.export_standfull(mf, nums)
+        if prof_b:
+            try:
+                pf = stages.export_profile_stands(mf, {cid}, job=job)
+                if job is not None and pf.get("fail"):
+                    job.log("   ⚠ 全身立绘没解出来：包里没有可用图，或包不完整"
+                            "—— 可在角色列表点「补全立绘」重试")
+            except Exception as e:                             # noqa: BLE001
+                if job is not None:
+                    job.log(f"   ⚠ 全身立绘导出失败（不影响剧情播放）：{str(e)[:100]}")
         if nums:
             # 角色按**包**合成整套表情（含剧情引用不到的「照」「苦」）：自己的角色
             # 是整套服装都下齐了，客串角色只用本地已有的包；NPC / 敌人仍只合成剧本

@@ -15,7 +15,7 @@
     cgSel: new Set(), vidSel: new Set(), jobs: {}, updUrl: '', links: null,
     updShown: false,          // 启动检查的结果只回显一次
     // 云端可安装的单元与它们的本地状态（由 /api/cdn/units 提供）
-    units: { char: [], adv: [], state: {}, loaded: false, at: 0, needManifest: false },
+    units: { char: [], adv: [], state: {}, full: null, loaded: false, at: 0, needManifest: false },
     pub: null,          // 公共素材（背景/音乐/音效/头像/剧情横幅）已导出数量
   };
 
@@ -700,6 +700,7 @@
     ST.units.char = (d.units || {}).char || [];
     ST.units.adv = (d.units || {}).adv || [];
     ST.units.state = d.state || {};
+    ST.units.full = d.full || null;
     // 2026-11-16：不再下载/补全 SD 资源，忽略后端返回的 sd 状态
     // ST.units.sd = d.sd || null;
     ST.units.sd = null;
@@ -816,11 +817,18 @@
     const cid = key.slice(5);
     // const sd = ST.units && ST.units.sd;
     const vo = ST.units && ST.units.vo;
+    const full = ST.units && ST.units.full;
     // if (sd && sd[cid] === false) out.push('缺 SD 素材');
     if (vo && vo[cid] === false) out.push('缺音声');
+    if (full && full[cid] === 'missing') out.push('缺全身立绘');
     return out;
   }
   function hasExtraMissing(key) { return extrasMissing(key).length > 0; }
+
+  /* 全身立绘不设单独的「补全」按钮：它和缺音声一样是「已装好、但还缺一样附加
+     素材」，勾上这一行点「开始安装」就只补缺的（后端 unit_extras_missing 会把
+     full 算进去）。行内用「缺全身立绘」标签提示，不额外占一个按钮位。
+     （2026-12-07 用户要求：补全走勾选安装，不要再挂第二个按钮。） */
 
   // 软缺（装好了，但官方源没有语音包）的文案按剧情类别区分：
   //  · 其他剧情：本来就没有语音轨 → 「无语音」
@@ -1335,7 +1343,7 @@
             + '—— 已是最完整状态，无法补齐';
         }
         if (st === 'ready' && hasExtraMissing(k)) {
-          return '剧情、立绘都装好了，只差战斗语音'
+          return '剧情、立绘都装好了，只差附加素材（音声 / 全身立绘）'
             + ' —— 勾上后点「开始安装」只会补这些，不会重下剧情';
         }
         if (st === 'partial') {
@@ -1354,6 +1362,8 @@
           out.unshift({ act: 'fill', label: '补齐', cls: 'ok',
             title: '只重新下载缺的包并重新解包，不用整个重装' });
         }
+        // 全身立绘不单独设按钮：和「缺音声」一样，勾上这一行点「开始安装」
+        // 就只补缺的那几样（见 selSummary 的 fill 判定 / 行内「缺全身立绘」标签）。
         return out;
       },
       onAction: async (k, act) => {
@@ -1409,7 +1419,7 @@
         FACT.unitsSize(s.fresh) + '</b>（按每部 ' + FACT.t('unitEst') + ' 估算）';
     } else if (s.fill) {
       bar.innerHTML = '将补齐 <b>' + s.fill +
-        '</b> 部剧情缺的语音 / 图片（只下缺的包，通常几 MB）';
+        '</b> 部剧情缺的附加素材（音声 / 全身立绘，只下缺的包）';
     } else {
       bar.innerHTML = ST.sel.size
         ? '选中的都装好了（要重装先卸载）'
@@ -1490,7 +1500,8 @@
     const threads = +$('#optThreads').value;
     const what = [];
     if (s.fresh) what.push('安装 ' + s.fresh + ' 部（约 ' + FACT.unitsSize(s.fresh) + '）');
-    if (s.fill) what.push('补齐 ' + s.fill + ' 部（解包中断，只下缺的包重新解包）');
+    if (s.fill) what.push('补齐 ' + s.fill +
+      ' 部（解包中断或缺附加素材，只下缺的包重新解包）');
     if (!(await Dlg.confirm('即将' + what.join(' + ') + '。\n\n' +
       '· 每部角色剧情约 ' + FACT.t('unitEach') + '（语音 + 背景 + 立绘 + CG）\n' +
       '· 下载速度：同时下 ' + threads + ' 个\n' +
@@ -1604,12 +1615,18 @@
           window.parent.postMessage({ t: 'ost:metacheck' }, location.origin);
         } catch (e) { /* 忽略 */ }
       }
-      if (!ST._refreshT) {
-        ST._refreshT = setTimeout(() => {
-          ST._refreshT = null;
-          reloadAfterJobs();
-        }, 1200);
+      /* 有新结束的任务 → 重排收尾时间：只在"第一个"结束任务时定一次 timer
+         会漏掉紧接着结束的另一个（比如补完立绘时，底部条里还躺着刚完成的
+         安装任务）—— 那次刷新拿到的还是补全前的状态，按钮就得手动刷新才消失。
+         顺延到最后一个结束任务之后，一次拿到全部结果。 */
+      if (ST._refreshT) {
+        clearTimeout(ST._refreshT);
+        ST._refreshT = null;
       }
+      ST._refreshT = setTimeout(() => {
+        ST._refreshT = null;
+        reloadAfterJobs();
+      }, 1200);
     }
     // 扫描/清理任务的结果（任务本身几秒后会从底部条消失，结果要留在页面上）
     const pr = (list || []).find(j => j.kind === 'prune' && j.state === 'done'
@@ -1691,8 +1708,10 @@
 
     /* 「检查并修复立绘」的结论也要留在页面上：它在底部那条进度条上只停 15 秒，
        用户反馈"看到说没有需要修的立绘，还没读完就没了"（2026-11-16）。
-       数据来自后端 detail.standFix（worker 收尾时写），刷新页面也能看到上次结论。 */
+       数据来自后端 detail.standFix（worker 收尾时写），刷新页面也能看到上次结论。
+       只认带这个标记的任务：以后再有别的 kind=stand 任务也不会改掉这一行的结论。 */
     const sfJob = (list || []).find(j => j.kind === 'stand'
+      && j.detail && j.detail.standFix
       && (j.state === 'done' || j.state === 'failed'));
     if (sfJob && ST._standFixId !== sfJob.id) {
       ST._standFixId = sfJob.id;

@@ -40,6 +40,8 @@ DOWNLOADS = os.path.join(USERDATA, "downloads")
 BACKUP = os.path.join(USERDATA, "backup")
 EXPORT = os.path.join(USERDATA, "export")
 LOGS = os.path.join(USERDATA, "logs")
+#: 分享图的临时落点：复制到剪贴板时先写这里，程序下次启动清空（见 server/clipfile.py）
+SHARE = os.path.join(USERDATA, "share")
 
 DATA = os.path.join(WEB, "data")
 MEDIA = os.path.join(WEB, "media")

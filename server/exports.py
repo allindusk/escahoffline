@@ -268,26 +268,39 @@ def stand_label(num: str) -> str:
     return "#" + str(num).lstrip("0")
 
 
+#: 导出时的“全身立绘”组哨兵。服装 HEX 只可能是十六进制，不会撞这个值。
+PROFILE_GROUP = "PROFILE"
+
+
 def export_stand(job, groups: list[list[str]] | None = None,
                  chars: list[int] | None = None) -> dict:
     """导出立绘为 zip。
 
     ``groups`` 精确到「一套服装」：``[["0400","8AEE967B"], …]``（前端按当前
     筛选结果给，含「其他立绘」里的 NPC / 敌人 / 未实装角色）。
+    ``["0400","PROFILE"]`` 表示这个角色的全身立绘（``media/img/profile``）。
     ``chars``  角色 id 列表（同一个角色的两套补零编号 400 / 0400 一起导）。
     两者都不给 = 全部。
 
-    目录结构：``<角色名或 #编号>/服装 <服装HEX>/<表情>.webp``。
+    目录结构：
+      · ``<角色名或 #编号>/服装 <服装HEX>/<表情>.webp``
+      · ``<角色名或 #编号>/全身立绘/<姿态>.webp``
     实际取图优先高清（``imgmap.x2.js`` 指过去的那份），没有才用原图 ——
     和播放器、立绘页看到的是同一张。
     """
     sm = _stand_groups()
-    if not sm:
-        return {"path": "", "files": 0, "note": "没有立绘索引（先装剧情或补全立绘）"}
 
     want = None
+    want_profile = None
     if groups is not None:
-        want = {(str(a), str(b).upper()) for a, b in groups}
+        want = set()
+        want_profile = set()
+        for a, b in groups:
+            num, cloth = str(a), str(b).upper()
+            if cloth == PROFILE_GROUP:
+                want_profile.add(num)
+            else:
+                want.add((num, cloth))
     chars_set = set(int(c) for c in (chars or [])) if chars else None
 
     picked = []
@@ -303,7 +316,17 @@ def export_stand(job, groups: list[list[str]] | None = None,
         if files:
             picked.append((num, cloth, files))
 
-    total = sum(len(f) for _n, _c, f in picked)
+    all_profiles = media._profile_files()
+    if want_profile is None:                 # 没给 groups = 全部
+        prof_ids = sorted(all_profiles)
+    else:
+        prof_ids = sorted(n for n in all_profiles if n in want_profile)
+    if chars_set is not None:
+        prof_ids = [n for n in prof_ids if _stand_int(n) in chars_set]
+    profiles = [(n, all_profiles[n]) for n in prof_ids if all_profiles.get(n)]
+
+    total = sum(len(f) for _n, _c, f in picked) \
+        + sum(len(f) for _n, f in profiles)
     if job is not None:
         job.set_total(total, "张")
         job.set_items(total)
@@ -312,7 +335,7 @@ def export_stand(job, groups: list[list[str]] | None = None,
 
     # 名字去重：一个角色常有 `399` / `0399` 两套补零编号，标签都会算成「#399」
     labels: list[str] = []
-    for _n in sorted({p[0] for p in picked}):
+    for _n in sorted({p[0] for p in picked} | {p[0] for p in profiles}):
         lb = stand_label(_n)
         if lb not in labels:
             labels.append(lb)
@@ -350,6 +373,31 @@ def export_stand(job, groups: list[list[str]] | None = None,
                 fn = expr + ".webp"
                 if fn in have:
                     fn = f"{expr}_{num}.webp"
+                have.add(fn)
+                z.write(src, f"{folder}/{fn}")
+                written += 1
+                if job is not None:
+                    job.progress(add=1, message=f"打包 {written}/{total} 张")
+        for num, rels in profiles:
+            if job is not None and job.cancelled:
+                break
+            folder = f"{_san(stand_label(num))}/全身立绘"
+            have = used.setdefault(folder, set())
+            for rel in rels:
+                if job is not None and job.cancelled:
+                    break
+                src = paths.web_path(rel)
+                if not os.path.exists(src):
+                    missing += 1
+                    if job is not None:
+                        job.progress(add=1)
+                    continue
+                base = os.path.basename(rel)
+                stem, ext = os.path.splitext(base)
+                expr = stem.rsplit("_", 1)[-1]
+                fn = expr + ext.lower()
+                if fn in have:
+                    fn = f"{expr}_{num}{ext.lower()}"
                 have.add(fn)
                 z.write(src, f"{folder}/{fn}")
                 written += 1

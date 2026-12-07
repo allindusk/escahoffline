@@ -1276,6 +1276,77 @@ def export_standfull(mf: select.Manifest, nums, workers: int = 24) -> dict:
     return {"new": n_new, "skip": n_skip, "fail": n_fail}
 
 
+#: 全身立绘成品目录：``media/img/profile/stand_<5位id>_<姿态>.webp``。
+#: 单独一层，别和 ``stand/``（分层合成，文件名三段）或 ``standfull/``
+#: （旧“完整立绘”，实际多为半身）混在一起 —— 三套素材来源不同。
+PROFILE_SUBDIR = "profile"
+
+
+def export_profile_stands(mf: select.Manifest, cids, job=None) -> dict:
+    """导出 ``bundle_profileimages_stand_<cid>`` 的全身立绘。
+
+    每个角色一个包、包内 4–6 张 1280×720 全画幅 Sprite（``stand_00361_B`` …）。
+    以前这条链路完全没用过它们，播放器里只有半身分层图；现在装剧情时一起解包，
+    旧用户也可以按角色「补全立绘」。
+
+    只解**已经下载**的包；调用方负责先 fetch。已存在的成品跳过（幂等）。
+    """
+    import UnityPy
+
+    out_dir = os.path.join(IMG, PROFILE_SUBDIR)
+    os.makedirs(out_dir, exist_ok=True)
+    n_new = n_skip = n_fail = 0
+    for cid in sorted({int(x) for x in (cids or ())}):
+        b = mf.profile_stand.get(cid)
+        if not b:
+            n_fail += 1
+            continue
+        path = os.path.join(FILES_STORY, b)
+        if not os.path.exists(path):
+            path = os.path.join(FILES_IMG, b)   # 兼容旧缓存落在另一层的情况
+        if not os.path.exists(path):
+            n_fail += 1
+            continue
+        try:
+            env = UnityPy.load(path)
+        except Exception:                                      # noqa: BLE001
+            n_fail += 1
+            continue
+        got = 0
+        for obj in env.objects:
+            if obj.type.name != "Sprite":
+                continue
+            try:
+                sp = obj.read()
+                m = re.match(r"^stand_(\d+)_([A-Za-z0-9]+)$", str(sp.m_Name or ""))
+                if not m or int(m.group(1)) != cid:
+                    continue
+                stem = "stand_%05d_%s" % (cid, m.group(2).upper())
+                out = os.path.join(out_dir, stem + ".webp")
+                if os.path.exists(out) or os.path.exists(
+                        os.path.join(out_dir, stem + ".png")):
+                    n_skip += 1
+                    got += 1
+                    continue
+                img = sp.image
+                try:
+                    img.save(out, "WEBP", quality=88, method=4)
+                except Exception:                              # noqa: BLE001
+                    # 极少数 Pillow 没编 WebP 的环境：退回 PNG，前端按清单找得到。
+                    out = os.path.join(out_dir, stem + ".png")
+                    img.save(out, optimize=True)
+                n_new += 1
+                got += 1
+            except Exception:                                  # noqa: BLE001
+                continue
+        if not got:
+            n_fail += 1
+        if job is not None:
+            job.log(f"   全身立绘 {cid}：{got} 张")
+    print(f"  profile：新增 {n_new} 跳过 {n_skip} 失败 {n_fail}")
+    return {"new": n_new, "skip": n_skip, "fail": n_fail}
+
+
 STORY_TOPIC_PKGS = ("bundle_image_story_main", "bundle_image_story_main2",
                     "bundle_image_story_main3", "bundle_image_story_event",
                     "bundle_image_story_etc")

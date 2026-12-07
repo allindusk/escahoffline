@@ -3727,30 +3727,51 @@ function avGroupIsName(group, key, raw) {
   const m = /^(?:stand|char)_(\d+)_/i.exec(String(key || ''));
   return !!(m && avIdIsName(m[1], raw));
 }
-function avLastStandId(side) {
+/** 回看剧本里这位话者最近一次登场的立绘。
+ *
+ *  普通对话（默认）：只认**本段此前**真正出现过的 ShowStand。话者暂时退场、
+ *  只出声（画外音）时，头像要跟着剧本实际用的那一套走 —— 不能落回本篇主卡，
+ *  主卡可能是同名角色的另一个形态（浴衣のシリカ 第4段第150句：シリカ 退场后
+ *  说「あうっ！」，本段用的是護国院シリカ 81，主卡兜底把浴衣 248 套了上去，
+ *  下一句她重新登场又变回 d081，同一段连贯对话头像来回跳）。
+ *
+ *  cg=true（CG 场景）：保留原来的放宽口径 —— 本段没有就往后找第一张、再退到
+ *  上一段末尾。CG-only 的剪辑版整段没有 ShowStand，不放宽就完全没有头像。 */
+function avLastStandId(side, opt) {
+  const cg = !!(opt && opt.cg);
   const ms = ST.methods || [];
   /* seekTo 期间 curMsgIdx 可能还是上一句的旧值（实测从 3 跳到 154 时
-     curMsgIdx=3），所以同时参考 ST.idx，取更靠后的位置。 */
-  const end = Math.min(
-    Math.max(0, ms.length - 1),
-    Math.max((ST.idx || 0) - 1, ST.curMsgIdx != null ? Number(ST.curMsgIdx) : 0)
-  );
+     curMsgIdx=3），所以同时参考 ST.idx，取更靠后的位置。
+     但反过来往回拖进度条时 ST.idx 还停在原来的后面，max 会**越过当前句**
+     扫到"未来"的立绘；seekTo 在调 setMsgName 之前刚把 curMsgIdx 设成目标句，
+     这时以它为准。 */
+  const listEnd = Math.max(0, ms.length - 1);
+  const end = (seeking && ST.curMsgIdx != null)
+    ? Math.min(listEnd, Number(ST.curMsgIdx))
+    : Math.min(
+      listEnd,
+      Math.max((ST.idx || 0) - 1, ST.curMsgIdx != null ? Number(ST.curMsgIdx) : 0)
+    );
   const nm = String(ST.curRawName || '').trim();
   for (let i = Math.min(end, ms.length - 1); i >= 0; i--) {
     const m = ms[i];
     if (!m || (m.Method !== 'ShowStand' && m.Method !== 'ShowStandEffect')) continue;
     const key = m.StandImage || m.Stand || m.StandKey || m.Image || '';
     const group = String(m.GroupId || '').trim();
-    /* CG 场景可回看 CG 之前最后一张立绘；但只有立绘组名和当前话者
-       对得上才用，避免「时贞」的台词被套成尤诺头像。c=正数的 CG
-       已经在前面按角色 id 处理，不需要过这一关。 */
+    /* CG 场景可回看 CG 之前最后一张立绘；普通对话回看的是话者退场前最后
+       一次登场的立绘。两种都只认 GroupId 和当前话者**对得上**的那张，
+       避免「时贞」的台词被套成尤诺头像。c=正数的 CG 已经在前面按角色 id
+       处理，不需要过这一关。 */
     if (!key) continue;                       // ShowStandEffect 只有组名，没有立绘
     if (nm && group && !avGroupIsName(group, key, nm)) continue;
-    /* **最近一张**命中的立绘就是 CG 前的那一套：它没有头像就空着，
+    /* **最近一张**命中的立绘就是 CG 前 / 退场前的那一套：它没有头像就空着，
        不要继续往前翻找同一个人更早的服装（那会拿铠甲ランス的 e5032
        套到学生ランス身上，2026-11-24 用户反馈）。 */
     return avIdFromStandKey(key, side);
   }
+  /* 普通对话到此为止 —— 下面两张兜底是给 CG-only 剪辑版准备的：
+     放宽到"未来/上一段"会让还没登场、或已经换成另一套衣服的场景也套上头像。 */
+  if (!cg) return null;
   /* CG-only 场景：CG 前面一张 ShowStand 都没有时，允许看同段后面
      第一张 GroupId 能对上的 ShowStand。Hシーン集第6段（CG at 29，
      立绘 at 278）就是这种结构；GroupId 仍必须和当前话者匹配，所以
@@ -3878,9 +3899,15 @@ function avResolve(raw) {
   if (VIS.cg && VIS.cg.key && !side) return null;
   const stand = avStandFor(raw);
   const standKey = stand ? (stand.dataset.stId || stand.dataset.gid || '') : '';
+  /* 缓存键必须带上当前位置：话者不在台上时，头像来自 avLastStandId 回看的
+     "本段最近一次登场"，同一个人前后换过形态时结果会随句变化。以前只按
+     名字+段缓存，同一段里第一次退场时算出的头像会被后面所有同名人复用
+     （2026-12-07 修：第150句能取对，后面的退场句却还是旧形态）。 */
   const cacheKey = String(ST.char == null ? '' : ST.char) + '|' + nm + '|' + standKey
     + '|' + String(ST.curRawName || '') + '|' + String(ST.part == null ? '' : ST.part) + '|' + String((VIS.cg && VIS.cg.key) || '')
-    + '|' + String(cgChar || '') + '|' + side;
+    + '|' + String(cgChar || '') + '|' + side
+    + '|' + String(ST.idx || 0) + '|' + String(ST.curMsgIdx == null ? '' : ST.curMsgIdx)
+    + '|' + (seeking ? 's' : '');
   if (AV_ID_CACHE.has(cacheKey)) return AV_ID_CACHE.get(cacheKey);
   let id = null;
   /* 当前 CG 在 cgmap 里能查到正数 c（角色 id）时，优先用该角色的头像 ——
@@ -3899,9 +3926,11 @@ function avResolve(raw) {
      另一套服装的头像（2026-11-24 用户反馈：学生ランス 5246 顶着铠甲ランス
      的 e5032，两套衣服完全不搭）。 */
   if (!id && stand) return null;
-  /* CG 之前最后一张立绘也要能回看：CG-only 场景没有 ST.stands，
-     但剧本 methods 里仍有 ShowStand，且 GroupId 可校验当前话者。 */
-  if (!id && VIS.cg && VIS.cg.key) id = avLastStandId(side);
+  /* 台上没有这位话者时（暂时退场 / 画外音），按剧本回看她本段最近一次登场的
+     立绘：头像要跟着剧本实际用的那一套走，不能落回本篇主卡（主卡可能是同名
+     角色的另一个形态）。CG 场景仍允许往后找 / 退到上一段（CG-only 剪辑版整段
+     没有 ShowStand）：见 avLastStandId 的 opt.cg。 */
+  if (!id) id = avLastStandId(side, { cg: !!(VIS.cg && VIS.cg.key) });
   /* 话者名直接映射角色 id：CG-only / 多角色交替说话时，不能只依赖
      段级 ST.char（它只代表本段一个角色），否则永远只有一个头像。 */
   if (!id) {
@@ -4884,7 +4913,7 @@ function focusLine(gi) {
 /* 镜头指令也必须重放：otherwise「上一句」回到的还是当前这一句的缩放状态，
    玩家想对比前后两句的画面就看不出差别（2026-11-08 用户反馈）。 */
 const CAM_REPLAY = new Set(['ZoomInEventCG', 'FastZoomInEventCG',
-  'StareEventCG', 'EndStareEventCG']);
+  'StareEventCG', 'EndStareEventCG', 'ZoomOutEventCG']);
 const REPLAY = new Set([
   'ShowBackground', 'HideBackground', 'ShowDoubleBackground',
   'ShowDoubleBackgroundOffset', 'MulColorBackground',
@@ -4932,8 +4961,10 @@ const FX_REPLAY_ONCE = new Set([
   'ShowPlace', 'PlaySound',
   /* ToUpper/ToLower、SwapStand、ShowStandFull 已移入 REPLAY：
      它们是持续状态，按整段顺序重放才对；放这里只补目标句区间那一条，
-     整段更早发生的状态就丢了（见 REPLAY 里的说明）。 */
-  'ZoomOutEventCG',
+     整段更早发生的状态就丢了（见 REPLAY 里的说明）。
+     ZoomOutEventCG 也已移入 CAM_REPLAY：拉远是镜头**状态**，不是一次性演出 ——
+     留在本表时 seek 只认最后一条 In/Stare，镜头已经拉远的句子会被重新推近
+     （char_5 第6段第205句，2026-12-07 审计发现）。 */
 ]);
 
 function hideStandInstant(m) {
@@ -4995,6 +5026,17 @@ function replayOne(m) {
     case 'FastZoomInEventCG': zoomCg(m, true); break;
     case 'StareEventCG':
     case 'EndStareEventCG': stareCg(m, true); break;
+    /* 拉远是**镜头状态**：跳到镜头已经拉远之后的句子时必须复位，
+       不能把更早的 Stare/ZoomIn 又套回去（见 FX_REPLAY_ONCE 的说明）。 */
+    case 'ZoomOutEventCG': {
+      const img = cgImg();
+      if (img) {
+        img.style.transition = 'none';
+        img.style.transform = 'scale(1)';
+        img.style.filter = '';
+      }
+      break;
+    }
     case 'SetDrawModeSepia': setDrawMode('sepia'); break;
     case 'SetDrawModeGrayscale': setDrawMode('gray'); break;
     case 'SetDrawModeDefault': setDrawMode(''); break;
@@ -5019,14 +5061,29 @@ let _lastSoftSeekAt = 0;
  *  隔了几十句再响一次反而怪。
  *  同一首还在放时 playMusic 会直接续上（内部按 src 去重），所以逐句跳不会重起音乐。 */
 function restoreAudioAt(midx, keepPaused) {
-  let music = null, loop = null;
+  let music = null, loop = null, sawMusic = false;
   for (let i = 0; i < midx; i++) {
     const m = ST.methods[i];
     switch (m.Method) {
-      case 'PlayMusic': music = m; break;
-      case 'StopMusic': music = null; break;
+      case 'PlayMusic': music = m; sawMusic = true; break;
+      case 'StopMusic': music = null; sawMusic = true; break;
       case 'PlayLoopSound': loop = m; break;
       case 'StopLoopSound': loop = null; break;
+    }
+  }
+  /* 本段前缀一条音乐指令都没有 = BGM 是上一段留下来的：playPart 只停循环音效
+     和语音，**不动 BGM**，正常播放到这里时那首还在放。以前 music=null 就
+     stopMusic，跳到这种句子会把 BGM 掐掉；直接从侧栏打开某一段也永远没有
+     前一段的 BGM（全站 1642 个句界命中，2026-12-07 审计发现）。
+     往前找最后的 PlayMusic / StopMusic；遇到 StopMusic 或从未有过 = 该静音。 */
+  if (!sawMusic) {
+    outer: for (let pi = ST.part - 1; pi >= 0; pi--) {
+      const pm = S.data.parts[pi].methods;
+      for (let i = pm.length - 1; i >= 0; i--) {
+        const M = pm[i].Method;
+        if (M === 'PlayMusic') { music = pm[i]; break outer; }
+        if (M === 'StopMusic') { music = null; break outer; }
+      }
     }
   }
   // 音乐：目标位置"应该正在放的那首"；目标位置本来就没有音乐，就把上一段留下的收掉
@@ -5043,6 +5100,53 @@ function restoreAudioAt(midx, keepPaused) {
     if (loopSe) { try { loopSe.pause(); } catch (e) { } }
   }
 }
+
+/* 当前段开始前，台上「应该」还留着哪张 CG。
+ *
+ * 不能只往前找最后一条 CG 指令：normal 播放换段时 resetStage 会把遗留 CG 标成
+ * stale，本段第一次 ShowBackground 会把它收掉（dropCgForBg）。所以上一段即使
+ * 没有 HideEventCg，只要开场换过背景，那张继承来的 CG 其实已经不在了。
+ * 这里按**从第 1 段到当前段之前**的顺序折一遍：每进一段先把上台的 CG 标 stale，
+ * ShowBackground 收 stale CG，ShowEventCg/HideEventCg 改状态。
+ * 返回 null = 目标段开始时不该有 CG。 */
+function cgBeforePart(partIndex) {
+  let cg = null, stale = false;
+  for (let p = 0; p < partIndex; p++) {
+    if (cg) stale = true;                 // 换段：遗留 CG 重新变成 stale
+    for (const m of S.data.parts[p].methods) {
+      const M = m.Method;
+      if (M === 'ShowBackground' || M === 'ShowDoubleBackground'
+          || M === 'ShowDoubleBackgroundOffset') {
+        if (stale) { cg = null; stale = false; }
+      } else if (M === 'ShowEventCg') { cg = m; stale = false; }
+      else if (M === 'HideEventCg') { cg = null; stale = false; }
+    }
+  }
+  return cg;
+}
+
+/* ===== 跳句重建状态清单（改 seekTo 前逐条对照，别只修被反馈的那一条） =====
+   目标：`seekTo(midx)` 之后的画面/声音 == 自动播放到第 midx 条指令时的状态。
+   每次改动都要问：这条状态"有"的时候怎么补，"没有"的时候怎么清？
+     1. 背景：前缀最后一条背景指令；前缀没有 → 继承上一段**最终状态**
+        （HideBackground 也算，不能再越过它去借更早的 Show）。
+     2. CG：前缀最后一条 CG 指令；前缀没有 → cgBeforePart() 折出的遗留 CG
+        （换段后是 stale，本段第一次换背景会收掉）；两样都没有 → 显式清空。
+     3. 画面特效：每层最后一条开/关；HideBackground 清两层；
+        一次性特效只补目标句批次，不按"持续状态"恢复。
+     4. 背景滤镜：最后一条背景之后的 MulColorBackground；换背景即失效。
+     5. 闪屏：最后一条 ScreenFlashIn / Out。
+     6. 立绘：按前缀顺序重放 Show/Hide/Move/Mul/Swap/ShowStandFull 与
+        移動/座る/立つ；TalkCharacter / DrawMode / 字号同理。
+     7. 窗口/名条：最后一次 ShowMessageWindow / HideMessageWindow 决定开合，
+        名字与配音标记取最后一条 ShowMessageWindow。
+     8. 音频：BGM 取前缀最后状态；前缀没有 → 继承上一段（playPart 不动 BGM）；
+        PlayLoopSound 不跨段（playPart 会显式停）。
+     9. 镜头：最后一条 ZoomIn / FastZoomIn / ZoomOut / Stare / EndStare
+        —— ZoomOut 也是持续状态，不能当一次性演出跳过。
+    10. 反向清理：目标位置本该**没有**的背景/CG/特效，必须显式撤掉；
+        resetStage({keepVisual:true}) 会把画面留着，不清就是"后来的状态"残留。
+*/
 
 /* 跳到某条台词：重建画面状态后从该句继续播 */
 async function seekTo(midx, opt) {
@@ -5113,6 +5217,13 @@ async function seekTo(midx, opt) {
       const M = m.Method;
       if (M === 'ShowScreenEffect') { lastFrontFx = m; continue; }
       if (M === 'ShowScreenEffectBack') { lastBackFx = m; continue; }
+      /* 换场会停掉两层画面特效（runOne 的 HideBackground：无名特效没有关闭
+         指令，游戏里也是靠换场消失的）。跳句重放必须用同样的口径清掉记录：
+         否则目标句在换场之后、但之前开过的特效会被 keepFx 当成"还挂着"补回来
+         —— 浴衣のシリカ 第4段第65句：第37句的「集中線」在 HideBackground 时
+         已经消失，往回切一句却被恢复，白线一直停在画面上，切句/刷新都消不掉
+         （2026-12-07 用户反馈）。 */
+      if (M === 'HideBackground') { lastFrontFx = lastBackFx = null; }
       /* ScreenFlashIn / Out 是**跨句**的一对（In 亮起、若干句后 Out 才灭）。
          只重播目标句区间会漏掉更早的 In，或把已灭的闪屏又点亮。
          所以这里额外记全区间最后一次，重播后按它落到最终状态。 */
@@ -5142,13 +5253,19 @@ async function seekTo(midx, opt) {
     if (!sawBg) {
       /* 当前段（0..midx）一条背景指令都没有 = 沿用上一段的场景。直接快进/跳转
          到这种段（冷気那句 char_190 第 105 句就是）时背景黑屏 —— 因为台上
-         从来就没放上过背景。向前一个段找最后一次 ShowBackground 补回来。 */
+         从来就没放上过背景。向前一个段找最后一次背景状态补回来。
+         ⚠ HideBackground 也算「背景状态」：上一段结束时是 Hide（黑场），
+         这一段开头又没重新 Show，正常播放就是黑的。以前只往前找 Show*，
+         会越过那个 Hide 把更早的背景重新铺上（全站 14 段命中，
+         2026-12-07 审计发现）。 */
       outer: for (let pi = ST.part - 1; pi >= 0; pi--) {
         const pm = S.data.parts[pi].methods;
         for (let i = pm.length - 1; i >= 0; i--) {
-          if (pm[i].Method === 'ShowBackground'
-              || pm[i].Method === 'ShowDoubleBackground'
-              || pm[i].Method === 'ShowDoubleBackgroundOffset') {
+          const M = pm[i].Method;
+          if (M === 'HideBackground') { lastBg = null; break outer; }
+          if (M === 'ShowBackground'
+              || M === 'ShowDoubleBackground'
+              || M === 'ShowDoubleBackgroundOffset') {
             /* i 属于**前一段**，不能拿来和当前段 muls 的 i 比大小：
                前段较长时会把当前段所有 MulColorBackground 判成"旧背景上的"
                而整批跳过，跳转后有 0.2~0.3 秒画面完全没染色（用户看到的
@@ -5158,6 +5275,19 @@ async function seekTo(midx, opt) {
           }
         }
       }
+    }
+    /* CG 跨段继承：playPart 的 resetStage({keepVisual:true}) 会保留上一段
+       结束时的 CG，正常播放进入这一段时它还在台上。但直接打开这一段 /
+       刷新后恢复进度时台上是空的，而剧本这一段可能一条 CG 指令都没写
+       （「其他」的 2 段包、角色第 6 段 CG 连续场景都是这样）。
+       以前没有 CG 版的兜底，这些段一进来就是黑屏/背景，直到下一张 CG。
+       只在本段**既没写过 CG、也没换过背景**时补：换过背景的话 resetStage
+       的 stale 标记会让遗留 CG 退场（见 dropCgForBg），补了反而是错的。
+       来源用 cgBeforePart() 折出的**真实遗留状态**，不是"最后一条 CG 指令"：
+       上一段如果开场换过背景，那张继承 CG 早被收掉了，不能再补回来。 */
+    if (!sawCg && !sawBg) {
+      const cg = cgBeforePart(ST.part);
+      if (cg) lastCg = { i: -1, m: cg };
     }
     /* 快进（按住 K / 长按）与连点时不走软转场：每 90ms 切一句，转场根本演不完，
        只会叠出一堆正在淡出的旧图（看着像闪）。快速推进要的是硬切。
@@ -5173,7 +5303,8 @@ async function seekTo(midx, opt) {
        闪出背景图）。先 setCg 会清掉 stale 标记，后面的换背景就不会再抢它；
        同一张图还会走 setLayerImage 的「同图复用」分支，DOM 一动不动。 */
     if (lastCg) {
-      const softCg = softStep;
+      /* i<0 是从上一段继承来的 CG：属于恢复现场，不演淡入（与背景同一口径） */
+      const softCg = softStep && lastCg.i >= 0;
       const isShowCg = lastCg.m.Method === 'ShowEventCg';
       try {
         if (softCg && isShowCg) setCg(lastCg.m.EventImage, CG_SOFT_FADE, true);
@@ -5182,6 +5313,12 @@ async function seekTo(midx, opt) {
         else if (softCg) setCg('', Math.min(num(lastCg.m.Time, 0.3), CG_SOFT_FADE), true);
         else replayOne(lastCg.m);
       } catch (e) { }
+    } else if (!sawCg) {
+      /* 本段前面一条 CG 指令都没有、上一段结束时也没有 CG = 目标位置就该没有 CG。
+         但 resetStage({keepVisual:true}) 会保留台上那张图 —— 如果玩家是从**后面
+         的 CG 句**往回跳，那张 CG 会一直挂着（正常播放这时早该没有了）。
+         必须显式清掉，不能只靠"没有指令就不动 DOM"。 */
+      try { replayOne({ Method: 'HideEventCg', Time: 0 }); } catch (e) { }
     }
     /* 相邻句切句（opt.soft）：换背景也保留转场。
        自动播放跑的是 ShowBackground 的 Time（32912 条里 21074 条 0.75s /
@@ -5198,6 +5335,11 @@ async function seekTo(midx, opt) {
         else if (softBg && lastBg.m.Method === 'HideBackground') hideBackground(bgM, true);
         else replayOne(lastBg.m);
       } catch (e) { }
+    } else if (!sawBg) {
+      /* 同上：本段前面没有背景指令、上一段结束时也是 Hide/从未有背景 = 目标位置
+         就该是空的。从后面的场景往回跳时，台上那张背景必须撤掉（以前只"继承",
+         从不"清空"，往回切会留着后来的场景）。上一段继承来的情况上面已填 lastBg。 */
+      try { replayOne({ Method: 'HideBackground', Time: 0 }); } catch (e) { }
     }
     for (const x of muls) {
       if (lastBg && x.i < lastBg.i) continue;   // 旧背景上的颜色乘算已被最终背景替代
@@ -9003,7 +9145,13 @@ function refreshForLang() {
     if (ST.running) seekTo(ST.curMsgIdx, { forceResume: true });
     else if ($('#msgText').classList.contains('partNotice')) {
       showPartNotice(partNoticeText());     // 停在段界上：提示本身按新语言重画
-    } else renderMsg($('#msgText'), lineRich(ST.methods[ST.curMsgIdx]));
+    } else {
+      /* 暂停中不重放整句，但名条/头像也要跟着语言换：以前只换正文，
+         名条还停在切换前的语言（2026-12-07 用户反馈：日文切回中文后
+         话者名还是日文）。raw 为空（旁白）时 setMsgName 会顺手收掉名条。 */
+      setMsgName(ST.curRawName ? L10N.speaker(ST.curRawName) : '', ST.curRawName);
+      renderMsg($('#msgText'), lineRich(ST.methods[ST.curMsgIdx]));
+    }
   }
 }
 
@@ -10001,20 +10149,22 @@ function openShare() {
     return ('超昂大战_' + shareStoryTitle() + '_第' + (ST.part + 1) + '段.' + ext)
       .replace(/[\\/:*?"<>|]/g, '_');
   }
-  /* 保存：优先 WebP（分享用图越轻越好，用户明确不要无损选项）。
-     0.90 质量下文字边缘看不出压缩痕，体积比同质量 JPG 还小一两成。 */
-  function saveImage() {
+  /* 出图编码：WebP 优先（分享用图越轻越好，用户明确不要无损选项，0.90 质量
+     下文字边缘看不出压缩痕）；浏览器不认 WebP 就改编一份 JPG（同图 PNG 是
+     JPG 的 2~3 倍，用户不要），JPG 也不认（几乎不存在）才留 PNG。
+     扩展名一律跟 blob.type 走，不按"我以为编出来是什么"写。 */
+  function encodeOut() {
     let blob = shareCanvasBlob(out, SHARE_MIME, SHARE_QUALITY);
-    if (!blob) { toast('导出失败：这个浏览器不支持导出图片'); return false; }
-    /* 浏览器不认 WebP 时会静默给回 PNG —— PNG 太大（同图是 JPG 的 2~3 倍），
-       分享图不要它，改编一份 JPG 兜底；JPG 也不认（几乎不存在）才留 PNG。 */
-    if (!/webp/.test(blob.type)) {
+    if (blob && !/webp/.test(blob.type)) {
       const jpg = shareCanvasBlob(out, 'image/jpeg', SHARE_QUALITY);
       if (jpg && /jpe?g/.test(jpg.type)) blob = jpg;
     }
-    // 扩展名跟着真实编码类型走
-    const name = shareName(/webp/.test(blob.type) ? 'webp'
-      : (/jpe?g/.test(blob.type) ? 'jpg' : 'png'));
+    if (!blob) return null;
+    const ext = /webp/.test(blob.type) ? 'webp'
+      : (/jpe?g/.test(blob.type) ? 'jpg' : 'png');
+    return { blob: blob, name: shareName(ext) };
+  }
+  function downloadBlob(blob, name) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = name;
@@ -10023,6 +10173,12 @@ function openShare() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     toast('已保存：' + name + '（' + sizeText(blob.size) + '）');
+  }
+  /* 保存：直接落地成文件（正常情况下是 .webp）。 */
+  function saveImage() {
+    const o = encodeOut();
+    if (!o) { toast('导出失败：这个浏览器不支持导出图片'); return false; }
+    downloadBlob(o.blob, o.name);
     return true;
   }
   q('#shSave').onclick = () => {
@@ -10030,9 +10186,13 @@ function openShare() {
     saveImage();
   };
   /* 复制：分享时最顺手的一步（发微信/QQ 直接 Ctrl+V）。
-     剪贴板也优先塞 WebP，跟保存出来的图完全一致；但 Chromium 目前只放行
-     image/png 写进系统剪贴板（WebP/JPG 一律 NotSupported），这时才退回 PNG。
-     http:// 局域网地址不是安全上下文，Clipboard 会被禁 —— 那时退回下载。 */
+     首选让**本机后端**把图当**文件**放进 Windows 剪贴板（CF_HDROP，
+     server/clipfile.py）——和资源管理器 Ctrl+C 一个表示，粘到 QQ/微信里
+     聊天软件认得出是 webp 就直接显示成图片（不是附件），资源管理器/上传框
+     拿到的也是原样的 .webp 文件。浏览器自己做不到：Async Clipboard 只放行
+     image/png，网页也没有"写文件到剪贴板"的 API。
+     后端用不了（手机/局域网打开、非 Windows、服务停了）时退回浏览器
+     ClipboardItem：能写 WebP 就写 WebP，否则 PNG；再不行才退回下载。 */
   q('#shCopy').onclick = () => {
     if (!out) { toast('先勾选要放进图里的台词'); return; }
     const ok = () => {
@@ -10052,21 +10212,50 @@ function openShare() {
       toast('这个浏览器不允许直接复制图片，已改为下载');
       saveImage();
     };
-    if (!navigator.clipboard || !window.ClipboardItem) { fallback(); return; }
-    const webpOk = typeof ClipboardItem.supports === 'function'
-      && ClipboardItem.supports(SHARE_MIME);
-    const put = (mime, q2) => {
-      const blob = shareCanvasBlob(out, mime, q2);
-      if (!blob) return Promise.reject(new Error('encode'));
-      return navigator.clipboard.write([new ClipboardItem({ [mime]: blob })]);
-    };
-    put(webpOk ? SHARE_MIME : 'image/png', webpOk ? SHARE_QUALITY : undefined)
-      .then(ok)
-      .catch(() => {
-        // 声明支持却写失败（老版本 / 权限怪癖）：换 PNG 再试一次，还不行才下载
-        if (webpOk) return put('image/png').then(ok).catch(fallback);
-        fallback();
+    const viaServer = () => {
+      const o = encodeOut();
+      if (!o) return Promise.reject(new Error('encode'));
+      const url = '/api/share/copy?name=' + encodeURIComponent(o.name);
+      const send = () => fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': o.blob.type },
+        body: o.blob
+      }).then(res => {
+        if (!res.ok) throw new Error('http ' + res.status);
+        return res.json();
       });
+      /* 第一次点常常拿到的是一条被服务端关掉的 keep-alive 连接（浏览器要写到
+         一半才发现），表现就是"点了没反应"。这种网络层失败重试一次就好；
+         HTTP 4xx/5xx 是业务错误，不重试。 */
+      return send().catch(err => {
+        if (String(err && err.message).indexOf('http ') === 0) throw err;
+        return new Promise(r => setTimeout(r, 120)).then(send);
+      });
+    };
+    const viaBrowser = () => {
+      if (!navigator.clipboard || !window.ClipboardItem) {
+        return Promise.reject(new Error('no-clipboard'));
+      }
+      const webpOk = typeof ClipboardItem.supports === 'function'
+        && ClipboardItem.supports(SHARE_MIME);
+      const put = (mime, q2) => {
+        const blob = shareCanvasBlob(out, mime, q2);
+        if (!blob) return Promise.reject(new Error('encode'));
+        return navigator.clipboard.write([new ClipboardItem({ [mime]: blob })]);
+      };
+      return put(webpOk ? SHARE_MIME : 'image/png', webpOk ? SHARE_QUALITY : undefined)
+        .catch(() => {
+          // 声明支持却写失败（老版本 / 权限怪癖）：换 PNG 再试一次
+          if (webpOk) return put('image/png');
+          throw new Error('clipboard');
+        });
+    };
+    /* 页面不是从本机地址打开时（手机扫码进来），后端在 PC 上，写进 PC 的
+       剪贴板对当前用户没意义 —— 直接走浏览器剪贴板，省一次注定被拒的请求。 */
+    const localPage = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    (localPage ? viaServer() : Promise.reject(new Error('remote')))
+      .then(ok)
+      .catch(() => viaBrowser().then(ok).catch(fallback));
   };
 }
 if ($('#btnShare')) $('#btnShare').onclick = () => openShare();

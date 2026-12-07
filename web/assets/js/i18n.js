@@ -205,12 +205,18 @@ window.I18N = (() => {
   async function loadStory(storyKey) {
     if (lang === SOURCE) return null;
     const k = key(storyKey);
-    if (story.has(k)) return story.get(k);
+    /* 发言人名字表是**全站共用**的，跟这部剧情有没有自己的译文无关：
+       每次进来都要保证它在拉（已拉过时 spkReady 直接复用，不会重复请求）。
+       以前台词缓存命中就 return，切到日文再切回中文时 setLang 已经把 spk 清空、
+       这里又不再重取 → 正文是中文、名条却退回日文（2026-12-07 用户反馈）。
+       同样，没译过的剧情也要拉名字表，名条才有中文。 */
+    const spkP = loadSpeakers();
+    if (story.has(k)) { await spkP; return story.get(k); }
     if (wanted.get(k)) return await wanted.get(k);
     // 没有这门语言的译文包就别发了：直接回退日文，不给控制台刷 404
-    if (!await langAvailable()) return null;
+    if (!await langAvailable()) { await spkP; return null; }
     // 这部剧情没译过也别发：没译过的 char / adv 直接回退日文，不刷 404
-    if (!unitTranslated(storyKey)) return null;
+    if (!unitTranslated(storyKey)) { await spkP; return null; }
     const p = loadJson(`assets/i18n/${lang}/${storyKey}.json`)
       .then(d => {
         const m = new Map(Object.entries(d.messages || {}));
@@ -221,7 +227,7 @@ window.I18N = (() => {
       .catch(() => { wanted.delete(k); story.set(k, new Map()); return null; });
     wanted.set(k, p);
     // 发言人名字表跟进台词一起等：否则第一句的名字会先显示日文再跳成中文
-    await Promise.all([p, loadSpeakers()]);
+    await Promise.all([p, spkP]);
     return story.get(k) || null;
   }
 

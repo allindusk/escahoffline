@@ -168,4 +168,8 @@
   .sl-bnr img.adv { width: 190px; height: auto; }
   .sl-row.bnr .sl-chk { margin-top: 18px; }
   .sl-filters { margin-left: 0; }
+  /* 一行两个以上按钮（如「补齐 + 卸载」）在手机上会把信息区挤成 0 宽，
+     名字/状态竖着排、行高被拉到几百像素。让信息区独占一行，按钮落到下一行。 */
+  .sl-row.acts2 { flex-wrap: wrap; row-gap: 6px; }
+  .sl-row.acts2 .sl-info { flex: 1 1 100%; }
 }

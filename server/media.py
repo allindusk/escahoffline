@@ -89,9 +89,9 @@ def overlay_path(kind: str, img_kind: str, key: str) -> str:
 #: 前端据此决定"这张图要不要请求"。见 :func:`write_mediaindex`。
 MEDIA_INDEX = os.path.join(paths.DATA, "mediaindex.js")
 
-#: 清单只收两类：头像（角色侧栏 / CG 页）与剧情横幅（侧栏每行第一眼）。
-#: 立绘 / 背景 / CG 不在这里 —— 它们的路径由 imgmap.js 给出，且播放器已经
-#: 按"这段剧情装没装"判定过，不存在"整层有、单个没有"的问题。
+#: 清单收：头像（角色侧栏 / CG 页）、剧情横幅（侧栏每行第一眼）、
+#: 全身立绘（角色行「补全立绘」是否显示）。普通立绘 / 背景 / CG 不在这里 ——
+#: 它们的路径由 imgmap.js 给出，播放器按"这段剧情装没装"判定过。
 
 
 def _stems(sub: str, base: str | None = None) -> set[str]:
@@ -109,6 +109,38 @@ def _stems(sub: str, base: str | None = None) -> set[str]:
     return out
 
 
+def _profile_files() -> dict[str, list[str]]:
+    """全身立绘：``角色 id -> [站点相对路径]``（原图优先，超分层补缺）。
+
+    文件名是 ``stand_<5位id>_<姿态>.webp``；同一个角色 4–6 张。立绘页要按
+    姿态逐张显示/翻页，所以这里连文件名一起登记，而不是只给 id 列表。
+    """
+    out: dict[str, list[str]] = {}
+    seen: dict[str, set] = {}
+    for sub, base in (("img", paths.IMG), ("img_x2", paths.IMG_X2)):
+        d = os.path.join(base, "profile")
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in names:
+            stem, ext = os.path.splitext(n)
+            if ext.lower() not in (".webp", ".png", ".jpg", ".jpeg"):
+                continue
+            m = re.match(r"^stand_(\d+)_[A-Za-z0-9]+$", stem)
+            if not m:
+                continue
+            cid = str(int(m.group(1)))
+            if stem in seen.get(cid, ()):        # img_x2 不覆盖原图
+                continue
+            seen.setdefault(cid, set()).add(stem)
+            out.setdefault(cid, []).append(
+                f"media/{sub}/profile/{n}")
+    for cid in out:
+        out[cid].sort(key=lambda p: os.path.basename(p).lower())
+    return out
+
+
 #: 参与素材指纹的目录（**必须等于**前端会拼 ``?v=<指纹>`` 的那一批）。
 #:
 #: 漏一个目录的后果很具体：那个目录里的图更新后 URL 不变，而
@@ -120,8 +152,10 @@ MEDIA_STAMP_DIRS = (
     ("advfx", paths.IMG), ("avatar", paths.IMG), ("back", paths.IMG),
     ("cg", paths.IMG), ("jacket", paths.IMG), ("sd", paths.IMG),
     ("stand", paths.IMG), ("standfull", paths.IMG), ("story", paths.IMG),
+    ("profile", paths.IMG),
     ("avatar", paths.IMG_X2), ("back", paths.IMG_X2), ("cg", paths.IMG_X2),
     ("stand", paths.IMG_X2), ("standfull", paths.IMG_X2),
+    ("profile", paths.IMG_X2),
 )
 
 
@@ -219,8 +253,15 @@ def write_mediaindex() -> dict:
                            for m in (re.match(r"^stand_(\d+)_([0-9A-Fa-f]+)_[0-9A-Fa-f]+$", s)
                                      for s in _stems("stand"))
                            if m})
+    # 全身立绘：文件名 stand_<5位id>_<姿态>.webp，每个角色 4–6 张。
+    # profile 只登记"这个角色有没有"（补全按钮用），profileFiles 带文件名
+    # （立绘页逐张显示/翻页用）；原图被「删除已超分的原图」清掉时只剩 img_x2，
+    # 所以两层都扫。
+    profile_files = _profile_files()
+    profile_ids = sorted(profile_files)
     data = {"avatar": sorted(avatars), "story": sorted(_stems("story")),
-            "stand": stand_groups,
+            "stand": stand_groups, "profile": profile_ids,
+            "profileFiles": profile_files,
             # SD 小人：文件名是 `<编号><动作>.webp`（如 1stand / 1attack2 / 10001victory），
             # 这里只登记"这个编号有没有"—— 立绘/SD 页据此决定卡片要不要发请求。
             # 动作后缀带数字（attack1 / attack2），所以不能写成 ``[a-z]+``：
@@ -246,8 +287,8 @@ def write_mediaindex() -> dict:
         # 写不进去只是"前端退回老的猜测逻辑"（多几个 404），不该影响启动
         return {"error": "无法写入 mediaindex.js"}
     return {"avatar": len(data["avatar"]), "story": len(data["story"]),
-            "stand": len(data["stand"]), "sd": len(data["sd"]),
-            "ver": ver}
+            "stand": len(data["stand"]), "profile": len(data["profile"]),
+            "sd": len(data["sd"]), "ver": ver}
 
 
 # ---------------------------------------------------------------- 解包

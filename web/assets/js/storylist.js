@@ -434,7 +434,8 @@ window.SL = (() => {
         + (extra.length ? '\n' + extra.join(' · ') : '')
         + (cfg.rowTitle ? '\n' + cfg.rowTitle(key) : '');
       return '<label class="sl-row' + (on ? ' on' : '') + (dis ? ' dis' : '')
-        + (showBnr ? ' bnr' : '') + '" data-key="' + esc(key) + '"'
+        + (showBnr ? ' bnr' : '') + (acts.length > 1 ? ' acts2' : '')
+        + '" data-key="' + esc(key) + '"'
         + ' title="' + esc(title) + '">'
         + '<input type="checkbox" class="sl-chk" data-key="' + esc(key) + '"'
         + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>'

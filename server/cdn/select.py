@@ -16,6 +16,7 @@
 ``bundle_episodeicons_episode_character_<cid>``          章节图标
 ``bundle_standimage_stand_<num>_<cloth>``    (单数)      分层立绘部件（脸是透明洞）
 ``bundle_standimages_stand_<num>``           (复数)      完整立绘（可直接用）
+``bundle_profileimages_stand_<cid>``                     全身立绘（每角色一张，含多姿态）
 ``bundle_bgimage_<hex>``                                 背景
 ``bundle_eventimage_<id>_<num>``                         CG（可能带 16 位随机 hash 前缀）
 ``bundle_music_<id小写>`` / ``bundle_sound_<id小写>``      BGM / 音效
@@ -28,7 +29,7 @@ import os
 import re
 from collections import defaultdict
 
-from .config import DATA
+from .config import DATA, WEB
 
 # ---------------------------------------------------------------- 角色 ID
 
@@ -60,8 +61,58 @@ PAT_EPISODE = re.compile(r"bundle_episodeicons_episode_character_(\d+)")
 PAT_STAND_KEY = re.compile(r"stand_(\d+)_([0-9A-Fa-f]+)_")
 PAT_STAND_PARTIAL = re.compile(r"bundle_standimage_stand_(\d+)_([0-9a-z]+)")
 PAT_STAND_FULL = re.compile(r"bundle_standimages_stand_(\d+)")
+#: 全身立绘（资料图）：每个角色一个包，内含多张 1280×720 全画幅 Sprite。
+#: 和上面两个前缀都不是一套素材，不能混用。
+PAT_PROFILE_STAND = re.compile(r"bundle_profileimages_stand_(\d+)")
 BG_PREFIX = "bundle_bgimage_"
 CG_PREFIX = "bundle_eventimage_"
+
+#: 会装全身立绘的稀有度。游戏里目前只有这三档，但官方以后若加别的档，
+#: 不能默认也装（用户 2026-12-07 明确：只下 SSR / SR / R）。
+STAND_RARITIES = ("SSR", "SR", "R")
+
+
+_RARITY_CACHE: dict = {"sig": None, "data": {}}
+
+
+def _rarity_map() -> dict[str, str]:
+    """``角色 id -> SSR/SR/R``，优先读前端的 ``charmeta.js``。
+
+    ``server/cdn/data/char_meta.json`` 是按日文名索引的，而安装流程只有 id；
+    用 ``charmeta.js`` 免去名字归一（它已经由 gen_charmeta 做过那一步）。
+    文件很小，按 (size, mtime) 缓存，Wiki 同步后会自动重新读。
+    """
+    p = os.path.join(WEB, "data", "charmeta.js")
+    try:
+        st = os.stat(p)
+        sig = (st.st_size, st.st_mtime_ns)
+    except OSError:
+        return {}
+    if _RARITY_CACHE["sig"] == sig:
+        return _RARITY_CACHE["data"]
+    try:
+        with open(p, encoding="utf-8") as f:
+            raw = f.read()
+        obj = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+        data = {str(k): str((v or {}).get("r") or "").upper()
+                for k, v in obj.items()}
+    except Exception:                                          # noqa: BLE001
+        data = {}
+    _RARITY_CACHE.update(sig=sig, data=data)
+    return data
+
+
+def char_rarity(cid) -> str:
+    """角色稀有度（SSR/SR/R）；查不到返回空串。"""
+    try:
+        return _rarity_map().get(str(int(cid)), "")
+    except (TypeError, ValueError):
+        return ""
+
+
+def rarity_allowed(cid) -> bool:
+    """这个角色该不该装全身立绘。未知稀有度一律不装。"""
+    return char_rarity(cid) in STAND_RARITIES
 
 
 def char_ids(index: dict) -> list[int]:
@@ -158,6 +209,7 @@ class Manifest:
         self.stand_parts: dict[str, list] = defaultdict(list)   # 原样编号 -> [(cloth, bundle)]
         self.stand_parts_by_int: dict[int, list] = defaultdict(list)
         self.stand_full: dict[int, str] = {}                    # num -> bundle
+        self.profile_stand: dict[int, str] = {}                 # cid -> 全身立绘包
         self.bg: dict[str, str] = {}
         self.cg: dict[str, str] = {}
         self.music: dict[str, str] = {}
@@ -168,6 +220,8 @@ class Manifest:
                 self.stand_parts_by_int[int(m.group(1))].append((m.group(2), name))
             elif m := PAT_STAND_FULL.fullmatch(name):
                 self.stand_full[int(m.group(1))] = name
+            elif m := PAT_PROFILE_STAND.fullmatch(name):
+                self.profile_stand[int(m.group(1))] = name
             elif name.startswith(BG_PREFIX):
                 self.bg[name[len(BG_PREFIX):].lower()] = name
             elif name.startswith(CG_PREFIX):
@@ -234,6 +288,12 @@ class Manifest:
             if pool:
                 return pool[0][1]
         return None
+
+    def profile_stand_bundle(self, cid):
+        """全身立绘包名（只在稀有度符合 SSR/SR/R 时返回）。"""
+        if not rarity_allowed(cid):
+            return None
+        return self.profile_stand.get(int(cid))
 
     def back_bundle(self, key: str):
         return self.bg.get(key.lower())

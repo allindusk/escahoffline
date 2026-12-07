@@ -5,6 +5,9 @@
  *   · 立绘：`data/standmap.js` —— 由 `server/cdn/scripts/export_standmap.py`
  *     扫 `media/img/stand/` 生成，键形如 `stand_<编号>_<服装HEX>_<表情HEX>`。
  *     "组" = 同一角色同一套服装（一张卡片），格子里是这套服装的各个表情。
+ *   · 全身立绘：`data/mediaindex.js` 的 `profileFiles`，来自
+ *     `media/img/profile/`（装剧情/补全时解包）。它并进「角色立绘」范围：
+ *     同一个角色先列各套服装，最后多一张「全身立绘」卡，不单独做分类。
  *
  *   2026-11-16 起不再处理 SD 小人：SD 数据源、范围、卡片与灯箱分支均已注释。
  *
@@ -24,6 +27,10 @@
   const IMGBASE = window.__IMGBASE || null;
   const IMGMAP = window.__IMGMAP || null;
   const STAND = (window.__STANDMAP || {}).groups || [];
+  /* 全身立绘：mediaindex.profileFiles 是 `{角色id: [站点相对路径...]}`。
+     动态读 window.__MEDIA，不捕获成常量 —— mediaindex 被重载后 rebuildData()
+     能直接拿到新文件（装完一个角色再回本页就有）。 */
+  const profileFiles = () => (window.__MEDIA && window.__MEDIA.profileFiles) || null;
   // 2026-11-16 起本页不再加载/处理 SD 资源
   // const SD = (window.__SDMAP || {}).units || [];
   // const SDV = (window.__SDMAP || {}).v || 1;
@@ -121,6 +128,23 @@
         sub: '服装 ' + g.c.slice(0, 8),
       });
     }
+    // ---- 全身立绘：每个角色一张卡，格子里是包内的 4–6 个姿态
+    const pf = profileFiles();
+    if (pf) {
+      for (const cid of Object.keys(pf)) {
+        const rels = pf[cid];
+        if (!rels || !rels.length) continue;
+        const files = rels.map((src, i) => ({
+          src, key: 'profile_' + cid + '_' + i, w: 1280, h: 720,
+        }));
+        out.push({
+          t: 'profile', num: String(cid), band: 'char', cid: parseInt(cid, 10),
+          files, any: true,
+          title: nameOf(cid) || ('#' + cid),
+          sub: '全身立绘',
+        });
+      }
+    }
     // ---- SD 卡片：2026-11-16 起不再显示 SD 小人（数据源 SD 已注释）
     // for (const u of SD) { ... }
     out.forEach((c, i) => {
@@ -181,14 +205,17 @@
      **不再区分 NPC 与敌人**：官方按编号段分的桶本来就不准（旧后端把敌人都记成
      npc，前端只能靠编号 >= 20000 猜），用户要求角色以外统统归「其他」（2026-11-15）。 */
   const SCOPES = {
-    'char-stand': { char: true, t: 'stand' },
+    // 全身立绘并入「角色立绘」：同一个角色下先列各套服装，最后多一张全身立绘卡，
+    // 不单独占一个范围（用户 2026-12-07 要求：别多做一个分类）。
+    'char-stand': { char: true, t: ['stand', 'profile'] },
     // 'char-sd': { char: true, t: 'sd' },
     'other-stand': { char: false, t: 'stand' },
     // 'other-sd': { char: false, t: 'sd' },
   };
-  // 老版本存进偏好的值、以及旧深链带过来的值
+  // 老版本存进偏好的值、以及旧深链带过来的值（之前短暂出现过的 profile/full 也归并回来）
   const SCOPE_OLD = {
     stand: 'char-stand', /* sd: 'char-sd', */ npc: 'other-stand', enemy: 'other-stand',
+    profile: 'char-stand', full: 'char-stand',
   };
   /** 把任意来源的 scope 值归一成上面两种之一（认不出就回「角色立绘」） */
   function normScope(v) {
@@ -198,7 +225,8 @@
   function curScope() { return SCOPES[ST.scope] || SCOPES['char-stand']; }
   function scopeCards() {
     const s = curScope();
-    return ALL.filter(c => (c.band === 'char') === s.char && c.t === s.t);
+    const types = Array.isArray(s.t) ? s.t : [s.t];
+    return ALL.filter(c => (c.band === 'char') === s.char && types.indexOf(c.t) >= 0);
   }
 
   /** 侧栏每一项的 key：有 cid 的角色按 cid 合并（`399` 与 `0399` 是同一人），
@@ -425,7 +453,8 @@
         if (img.complete && img.naturalWidth) fitLand();
         img.onerror = () => {
           // 映射里查不到时先试一次"磁盘上的同名 webp"，仍失败才退化成占位。
-          if (!img.dataset.try) {
+          // 全身立绘的路径已经由 mediaindex 给出，没有同名 stand 文件可退。
+          if (c.t === 'stand' && !img.dataset.try) {
             img.dataset.try = '1';
             img.src = 'media/img/stand/' + encodeURIComponent(first.key || '') + '.webp';
             return;
@@ -812,7 +841,10 @@
     scopeName: () => (curScope().char ? '角色立绘' : '其他立绘'),
     /** 搜索框里当前的关键字（导出确认框要说清楚"搜索也生效"） */
     query: () => ST.q,
-    exportGroups: () => ST.list.map(c => [c.num, c.cloth]),
+    /* 全身立绘也在这一个范围里，导出时一起打包：
+       服装组用 [编号, 服装HEX]，全身组用 [编号, "PROFILE"]（后端识别这个哨兵）。 */
+    exportGroups: () => ST.list.map(c =>
+      [c.num, c.t === 'profile' ? 'PROFILE' : c.cloth]),
     counts: () => ({
       groups: ST.list.length,
       imgs: ST.list.reduce((n, c) => n + c.files.length, 0),
@@ -835,6 +867,7 @@
         'names.js': '__NAMES', 'charmeta.js': '__CHARMETA',
         'standmap.js': '__STANDMAP', 'imgmap.js': '__IMGMAP',
         'imgmap.x2.js': '__IMGX2', 'imgmap.base.js': '__IMGBASE',
+        'mediaindex.js': '__MEDIA',
       },
       onReload: function () {
         const lb = $('#lb');

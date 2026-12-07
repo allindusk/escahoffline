@@ -16,7 +16,9 @@
 /* 立绘是**裁掉透明边的小人**（实测 460×688，约 1:1.5 竖构图）。
    CG 页的 .thumb 是 padding-top:56.25% 的横框 +
    object-fit:cover，直接拿来用会把人物拦腰截断 —— 所以这里按素材自己的比例开框，
-   并且一律 contain（宁可留黑边，也不能切掉头和脚）。 */
+   并且一律 contain（宁可留边，也不能切掉头和脚）。
+   预览格子保持暗色底（跟页面主题一致）；看细节进灯箱，那里才用亮底
+   （2026-12-07 用户：预览整体太亮，只有打开灯箱时调亮）。 */
 #grid.stand-layout .card .thumb{padding-top:150%;background:#0b0d14}
 #grid.stand-layout .card .thumb img{object-fit:contain}
 /* 少量立绘是**带背景的整幅插图**（1116×708 横构图，早期的一批资源）。
@@ -42,9 +44,11 @@
   font-size:14px;color:#ffc9c9;background:rgba(60,14,14,.86);
   border:1px solid rgba(255,120,120,.45);border-radius:8px;padding:1px 8px}
 
-/* 灯箱里立绘是透明底 webp，纯黑底会看不清发丝边界，加一点点渐变 */
+/* 灯箱里立绘是透明底 webp：亮色只垫在**图片本身**下面（不是整块灯箱），
+   深色底上黑发 / 深色服装的边界和细节会糊掉。亮度压到偏暖的中灰米色，
+   看久了不刺眼；灯箱其余区域（顶栏、翻页按钮、底部圆点）仍是暗色。 */
 #lbBody{background:radial-gradient(circle at 50% 45%,#151a26 0,#05060a 70%)}
-#lbImg{filter:drop-shadow(0 8px 30px rgba(0,0,0,.6))}
+#lbImg{background:#cfc9bd;filter:drop-shadow(0 8px 24px rgba(0,0,0,.45))}
 
 /* 2026-11-16：SD 灯箱「一行铺开全部动作」相关样式已注释（本页无 SD）
 #lbRow{display:none;width:100%;height:auto;align-items:flex-end;justify-content:center;
