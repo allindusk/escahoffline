@@ -728,9 +728,40 @@ def log(msg):
         f.write(f"[{time.strftime('%F %T')}] {msg}\n")
 
 def alive(pid):
+    """主进程还在不在 —— 默认**一个子进程都不起**。
+
+    以前直接 ``subprocess.run(["tasklist", ...])``。更新器是主程序用
+    ``DETACHED_PROCESS``(0x8) 拉起的，**没有控制台**；而 tasklist 是控制台程序，
+    由"没有控制台的进程"启动时 Windows 会**给它新建一个控制台窗口**。
+    下面 0.5 秒问一次，用户看到的就是"黑窗连闪几下"
+    （2026-12-13 用户反馈：像电脑中毒了）。
+    现在优先用 Win32 查询（OpenProcess + WaitForSingleObject），零窗口、零进程。
+    """
+    if os.name != "nt":
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except OSError:
+            return False
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        # SYNCHRONIZE=0x00100000：只要能等它结束就够，同用户进程必给
+        h = k.OpenProcess(0x00100000, False, int(pid))
+        if h:
+            try:
+                # 258(WAIT_TIMEOUT)=还在跑；0(WAIT_OBJECT_0)=已退出
+                return k.WaitForSingleObject(h, 0) == 0x102
+            finally:
+                k.CloseHandle(h)
+    except Exception:
+        pass
+    # 兜底：拿不到句柄（权限不同 / 被安全软件拦）时才查 tasklist。
+    # **必须**带 CREATE_NO_WINDOW(0x08000000)，否则又是一次黑窗闪屏。
     try:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"],
-                             capture_output=True, text=True, timeout=10).stdout
+                             capture_output=True, text=True, timeout=10,
+                             creationflags=0x08000000).stdout
         return str(pid) in out
     except Exception:
         return False
@@ -772,10 +803,11 @@ except Exception:
 shutil.rmtree(os.path.join(ROOT, "userdata", "update"), ignore_errors=True)
 
 # 重启：**必须给用户一个看得见的窗口**。
-# 以前用 CREATE_NO_WINDOW(0x8)：新进程在后台悄悄跑，任务栏里什么都没有 ——
+# 以前用 DETACHED_PROCESS(0x8)：新进程在后台悄悄跑，任务栏里什么都没有 ——
 # 用户既不知道程序还活着，也没法"关窗口"停掉它。
 # 现在新开一个控制台(0x10)，并带 --open 打开一个**新标签页**：
 # 更新前那个标签页停在旧 DOM（实测角色列表会一直转圈），新标签才是干净的。
+# 这是整个更新流程里**唯一**该出现的窗口；别的地方起控制台程序都会闪一下。
 try:
     if os.name == "nt":
         subprocess.Popen([sys.executable, "-m", "server", "--open",
@@ -801,6 +833,9 @@ def apply_update(staging: str, job=None) -> dict:
     # 不再传第 4 个参数（清单）：暂存区已在 stage() 里筛过，更新器照单全收。
     # 更新器的 sys.argv = [脚本, ROOT, STAGING, PID]。
     args = [sys.executable, script, paths.ROOT, staging, str(os.getpid())]
+    # 0x8 = DETACHED_PROCESS（**不是** CREATE_NO_WINDOW）：更新器要活过父进程，
+    # 所以不能挂在主程序的控制台上。代价是它自己没有控制台 —— 它再起
+    # 任何控制台程序（例如以前的 tasklist）都会**新开一个黑窗**，见脚本里的 alive()。
     flags = 0x00000008 if os.name == "nt" else 0
     subprocess.Popen(args, cwd=paths.ROOT,
                      creationflags=flags, start_new_session=(os.name != "nt"),

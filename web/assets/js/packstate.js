@@ -8,6 +8,7 @@
  * 本层策略：
  *   · 探测 /api/state，成功 → online = true，取到每个剧情的状态
  *       ready        硬依赖+软依赖都齐，完整可播
+ *       voice-missing 剧本在、剧情语音被用户卸载（能播，没有对白声音）
  *       soft-missing 缺公共背景/立绘/音乐，能播但会降级
  *       missing      缺剧情正文或语音，点了要引导去下载
  *   · 探测失败 → online = false，status 一律返回 'unknown'
@@ -125,7 +126,8 @@ window.PACKSTATE = (() => {
   /** 某剧情数据文件是否真的存在（正文在单元包里） */
   function hasStoryData(unit) {
     const st = status(unit);
-    return st === 'ready' || st === 'soft-missing' || st === 'unknown';
+    return st === 'ready' || st === 'voice-missing' || st === 'soft-missing'
+      || st === 'unknown';
   }
 
   function on(fn) { listeners.push(fn); }

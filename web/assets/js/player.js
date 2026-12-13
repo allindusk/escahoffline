@@ -7402,6 +7402,7 @@ function deTitle(root) {
 function stateText(st, manga) {
   if (st === 'missing') return '资源未下载';
   if (manga) return '可播放';
+  if (st === 'voice-missing') return '可播放（缺剧情语音）';
   if (st === 'soft-missing') return '可播放（无语音）';
   return '可播放';
 }
@@ -7788,7 +7789,7 @@ function renderHistList(box, filter = '') {
     const kind = isChar ? 'char' : String(key).split('_')[1];
     const st = window.PACKSTATE ? PACKSTATE.status(key) : 'unknown';
     const L = imgLayer();
-    const inst = st === 'ready' || st === 'soft-missing';
+    const inst = st === 'ready' || st === 'voice-missing' || st === 'soft-missing';
     // 横幅 / 头像都先问本机清单，缺图时退回首字色块，别对不存在的文件发请求
     const bnr = (L.banners || inst) ? bannerOf(key) : '';
     const avs = (cid && (L.avatars || inst)) ? avatarCands(cid) : [];
@@ -7900,7 +7901,8 @@ function renderSidebarBody(filter = '') {
   const dlf = dlFilterVal();
   const isHave = (cid) => {
     const st = window.PACKSTATE ? PACKSTATE.status('char_' + cid) : 'unknown';
-    return st === 'ready' || st === 'soft-missing' || st === 'partial';
+    return st === 'ready' || st === 'voice-missing'
+      || st === 'soft-missing' || st === 'partial';
   };
 
   let list = allChars().filter(c => {
@@ -7960,6 +7962,7 @@ function renderSidebarBody(filter = '') {
       + `${m.d ? ' · 实装 ' + m.d
         : (ESC.packDateLabel(c.id) ? ' · ' + ESC.packDateLabel(c.id) : '')}`
       + (st === 'missing' ? '\n资源未下载：点「资源管理」安装后即可播放' : '')
+      + (st === 'voice-missing' ? '\n剧情语音已卸载：播放时没有角色台词声音' : '')
       + (st === 'soft-missing' ? '\n无语音：官方源未提供该语音包' : ''));
     /* 图片要不要请求，必须"能确定磁盘上有图"才发 —— 横幅和头像都不随程序分发，
        全新环境里 384 行一次会打出 5000 多个 404，把启动窗口刷成一片红。
@@ -7969,7 +7972,7 @@ function renderSidebarBody(filter = '') {
          ② 本机清单里到底有没有这张图（data/mediaindex.js，见 ESC.media）——
             没有就画首字色块占位，一个请求都不发。 */
     const L = imgLayer();
-    const inst = st === 'ready' || st === 'soft-missing';
+    const inst = st === 'ready' || st === 'voice-missing' || st === 'soft-missing';
     const avatarsOK = inst || L.avatars;
     const bannersOK = inst || L.banners;
     const bnrSrc = bannersOK ? bannerOfChar(c.id) : '';
@@ -7987,6 +7990,7 @@ function renderSidebarBody(filter = '') {
       `<span>${c.lines ? c.lines + ' 句' : '未安装'}</span>` +
       progHTML('char_' + c.id, null, c.parts) +
       (st === 'missing' ? '<span class="badge nodl">未下载</span>' :
+        st === 'voice-missing' ? '<span class="badge soft">缺剧情语音</span>' :
         st === 'soft-missing' ? '<span class="badge soft">无语音</span>' : '') +
       `</span>` +
       `<span class="cpy" title="复制角色名">⧉</span>` +
@@ -8479,7 +8483,8 @@ function advItem(a) {
   /* 章节横幅同样是解包产物（bundle_image_story_*），没下过就别请求；
      下过了也要再按本机清单核一遍这张具体在不在（新章节刚上时最容易缺）。 */
   const L = imgLayer();
-  const cover = (L.banners || st === 'ready' || st === 'soft-missing')
+  const cover = (L.banners || st === 'ready' || st === 'voice-missing'
+    || st === 'soft-missing')
     ? (storyImgOk(bannerOfAdv(a)) ? bannerOfAdv(a) : '') : '';
   /* 云端新上、还没接入目录的条目（a.cloud）只有两种状态：
      · missing      → 官方发了包、本地没装；
@@ -8491,6 +8496,7 @@ function advItem(a) {
     + (isManga ? ' · 漫画剧情（逐格 CG，没有台词）' : '')
     + (a.first ? `\n${a.first}` : '')
     + (st === 'missing' ? '\n资源未下载：点「资源管理」安装后即可播放' : '')
+    + (st === 'voice-missing' ? '\n剧情语音已卸载：播放时没有对白声音' : '')
     + (emptyPack ? '\n官方还没放出正文（空占位包）' : ''));
   // 两行一项：横幅（没横幅就只留标题，别塞一张假图）
   d.innerHTML =
@@ -8507,7 +8513,8 @@ function advItem(a) {
     `<span>${vnote}</span>` +
     (isManga ? '<span class="badge manga">漫画</span>' : '') +
     progHTML(a.key, null, a.parts, startPart) +
-    (st === 'missing' ? '<span class="badge nodl">未下载</span>' : '') +
+    (st === 'missing' ? '<span class="badge nodl">未下载</span>' :
+      st === 'voice-missing' ? '<span class="badge soft">缺剧情语音</span>' : '') +
     (emptyPack ? '<span class="badge soft">空包</span>' : '') +
     `</span>` +
     `<span class="cpy" title="复制剧情名">⧉</span>` +
@@ -8903,8 +8910,9 @@ async function openStory(key, opt) {
   S.key = key;
   S.char = isCharKey(key) ? +String(key).slice(5) : null;
   S.kind = isCharKey(key) ? 'char' : String(key).split('_')[1];
-  S.voiceRes = isCharKey(key) ? 1
-    : ((advByKey(key) || {}).voiceRes || 0);
+  S.voiceRes = (pst === 'voice-missing') ? 0
+    : (isCharKey(key) ? 1
+      : ((advByKey(key) || {}).voiceRes || 0));
   S.base = 0;                 // 序章窗口在整包里的起始段（见下方 advSpan）
   S.aliasTitle = '';          // 序章别名自己的标题（adv_op 的三个序章共用 key）
   ST.char = S.char;

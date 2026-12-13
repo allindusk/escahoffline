@@ -83,6 +83,37 @@ def http_get(url: str, timeout: int = DEFAULT_TIMEOUT) -> bytes:
         return r.read()
 
 
+def http_get_cond(url: str, since: str | None = None,
+                  timeout: int = DEFAULT_TIMEOUT) -> tuple[int, dict, bytes]:
+    """带 ``If-Modified-Since`` 的 GET：没变就只回一个 304，正文为空。
+
+    返回 ``(状态码, 响应头, 正文)``。
+
+    为什么值得单独写一个：清单约 3.6 MB，而"有没有更新"这件事服务器自己就能
+    回答。实测官方 CDN（静态文件 + CDN 边缘缓存）对清单地址的标准行为是：
+    ``Last-Modified`` 一致 → **304 + 零字节正文**；不一致 → 200 + 全量正文。
+    所以拿上次记下的 ``Last-Modified`` 做条件请求，一次往返就能判断，不必再
+    下载那 3.6 MB（也就省掉了后面的 AES 解密）。
+
+    兼容性：服务器若忽略这个头（有些镜像会），照常返 200 + 全量正文，
+    行为与 :func:`http_get` 完全一样 —— 不会因为"服务器不支持"而失败。
+
+    ``urllib`` 把所有非 2xx 都当异常抛，304 属于正常结果，这里转回来。
+    """
+    h = {"User-Agent": UA}
+    since = (since or "").strip()
+    if since:
+        h["If-Modified-Since"] = since
+    req = urllib.request.Request(url, headers=h)
+    try:
+        with open_request(req, timeout=timeout) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 304:
+            return 304, dict(e.headers or {}), b""
+        raise
+
+
 def bundle_url(name: str) -> str:
     """资源名 -> 完整 CDN URL。
 

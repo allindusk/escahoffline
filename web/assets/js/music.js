@@ -878,6 +878,24 @@
   /* ---------------------------------------------------------------- 播放 */
   function currentItem() { return itemByKey(ST.curKey); }
 
+  /* 起播并**只对真正的拦截**给提示。
+     为什么不能见错就报：快速连点切歌时，上一次 play() 的 Promise 会被紧接着的
+     load() 打断，浏览器抛的是 AbortError（"play() request was interrupted by a
+     new load request"）—— 这不是自动播放策略，可原来的代码一律弹
+     "浏览器拦下了自动播放"，用户会以为播放坏了（2026-12-13 反馈）。
+     真被策略拦下时抛的是 NotAllowedError，才需要让用户再点一次。 */
+  function playWithHint() {
+    const p = AU.play();
+    if (p && p.catch) {
+      p.catch(err => {
+        if (err && err.name === 'NotAllowedError') {
+          toast('浏览器拦下了自动播放：请再点一次播放键', true);
+        }
+      });
+    }
+    return p;
+  }
+
   function playItem(it) {
     if (!it || !it.src) return;
     if (AU.dataset.key !== it.key) {
@@ -886,8 +904,7 @@
       AU.load();
     }
     AU.playbackRate = ST.rate;
-    const p = AU.play();
-    if (p && p.catch) p.catch(() => { toast('浏览器拦下了自动播放：请再点一次播放键', true); });
+    playWithHint();
     ST.curKey = it.key;
     // 用户主动放了歌 → 别的页面该重新出现迷你条
     try { sessionStorage.removeItem('esc_ost_mini_closed'); } catch (e) { /* 忽略 */ }
@@ -1748,6 +1765,9 @@
           dur: AU.duration || 0, pos: AU.currentTime || 0, paused: AU.paused,
           vol: AU.volume, muted: AU.muted, rate: AU.playbackRate,
           mode: ST.mode, playing: !!it,
+          // 红心状态只能在这里算：当前播放列表是原声集页独有的概念，
+          // 外壳那条播放条只负责按这个布尔值画空心/实心（见 shell.html 的 paint）。
+          fav: it ? inList(it.key) : false,
         },
       }, location.origin);
     } catch (e) { /* 外壳不存在（独立打开）就算了 */ }
@@ -1823,6 +1843,11 @@
         }
         case 'ff': AU.currentTime = Math.min(AU.duration || 0, AU.currentTime + 5); break;
         case 'rw': AU.currentTime = Math.max(0, AU.currentTime - 5); break;
+        case 'fav':
+          /* 外壳上的红心：直接点本页这颗按钮，连 toast / 重画歌单 / 落盘
+             全都走同一条路 —— 在这里再抄一遍"加进播放列表"必然会分叉。 */
+          $('#fav').click();
+          break;
         case 'playno': {
           var t = TRACKS.find(function (x) { return x.no === +v; });
           if (t) playItem(trackItem(t));

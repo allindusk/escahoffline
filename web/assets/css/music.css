@@ -98,9 +98,14 @@ body{background:radial-gradient(circle at 70% 20%,#1a2030 0,#0b0d12 60%);
   border-radius:7px;padding:3px 12px;font-size:14px;cursor:pointer;font-family:inherit}
 #btnList:hover{color:var(--gold);border-color:#4a3f78}
 
+/* 唱片尺寸按"留给它的可用高度"算：整个播放区 = 100vh − 顶栏/标题/进度/控制条/提示
+   约 330px，所以用 calc 而不是死板的 vh 比例 —— 窗口越高唱片越大（2026-12-13
+   用户反馈"唱片太小，中间封面看不清"：原来固定封顶 340px，封面只有 204px）。
+   上限 500px：再大就在宽屏上显得喧宾夺主，封面也够清了。 */
 #vinylWrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;
   padding:10px}
-#vinylBox{position:relative;width:min(46vh,340px);height:min(46vh,340px);flex-shrink:0}
+#vinylBox{position:relative;flex-shrink:0;
+  width:min(calc(100vh - 330px),500px);height:min(calc(100vh - 330px),500px)}
 /* 唱片：一层黑胶底 + 一道高光 + 中间的封面 */
 .vinyl{position:absolute;inset:0;border-radius:50%;
   background:
@@ -169,8 +174,15 @@ input[type=range]::-moz-range-progress{height:5px;border-radius:3px;background:v
 input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;
   background:#f3e2bd;border:2px solid var(--gold)}
 
-.ctrl-row{display:flex;align-items:center;justify-content:center;gap:10px;
-  padding:12px 26px 6px;flex-shrink:0;flex-wrap:wrap}
+/* 控制条**一行三段**：左「循环 / 倍速 / 收藏」、正中「⏮ ▶ ⏭」、右「设置 / 静音 + 音量」。
+   1fr auto 1fr：中间那列永远落在整行正中 —— 两侧内容宽窄不同也不会把播放键挤偏
+   （2026-12-13 用户要求：上一首/播放/下一首必须在正中间）。
+   两侧用 justify-content 贴着中间收，所以整体还是一团、不会散到屏幕两头。 */
+.ctrl-row{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  gap:10px;padding:12px 26px 6px;flex-shrink:0}
+.ctrl-row .side,.ctrl-row .trio{display:flex;align-items:center;gap:10px;min-width:0}
+.ctrl-row .side.l{justify-content:flex-end}
+.ctrl-row .side.r{justify-content:flex-start}
 .ctrl-row button{background:var(--bg3);border:1px solid var(--line);color:var(--fg2);
   border-radius:9px;padding:6px 13px;font-size:14px;cursor:pointer;font-family:inherit;
   line-height:1.3;transition:color .12s,border-color .12s,background .12s}
@@ -207,7 +219,6 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;
 .ctrl-row button#fav{width:42px;height:32px;padding:0;display:inline-flex;
   align-items:center;justify-content:center;line-height:1}
 .ctrl-row button#fav .heart{display:block;width:23px;height:20px}
-.ctrl-row .sep{width:1px;height:24px;background:var(--line);margin:0 4px}
 .vol{display:flex;align-items:center;gap:7px;margin-left:6px}
 .vol button{width:38px;padding:6px 0}
 .vol input[type=range]{width:96px}
@@ -216,7 +227,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;
 
 /* 唱片模式：藏掉歌单，画面全给唱片 */
 body.focus #pl{display:none}
-body.focus #vinylBox{width:min(62vh,520px);height:min(62vh,520px)}
+body.focus #vinylBox{width:min(calc(100vh - 310px),580px);height:min(calc(100vh - 310px),580px)}
 body.focus #stage{background:radial-gradient(circle at 50% 35%,#1b2233 0,#0a0c11 65%)}
 
 #mToast{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:9800;
@@ -292,7 +303,7 @@ body.focus #stage{background:radial-gradient(circle at 50% 35%,#1b2233 0,#0a0c11
   /* 唱片尺寸要按"留给唱片的那点高度"算，不能只看屏高：
      短屏（例如 375×667）舞台只剩 ~265px，44vh 的唱片会顶出 #vinylWrap，
      连唱臂一起压到上面那行按钮上（2026-11-17 用户反馈"拨杆压住唱片模式"）。 */
-  #vinylBox{width:min(72vw,38vh,320px);height:min(72vw,38vh,320px)}
+  #vinylBox{width:min(80vw,38vh,320px);height:min(80vw,38vh,320px)}
   /* 唱臂原来是 right:-6% / top:-10% 探出唱片框顶上的（桌面那台大唱机看着没问题），
      窄屏上唱片变小、舞台又紧，臂头正好顶到「☰ 列表 / 唱片模式」那一行上，
      而且唱片一放大（唱片模式）臂尾就被屏幕右边缘切掉
@@ -325,7 +336,8 @@ body.focus #stage{background:radial-gradient(circle at 50% 35%,#1b2233 0,#0a0c11
      5 列网格：第一行用中间 3 列，第二行正好 5 个功能键一格一个。 */
   .ctrl-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
     gap:8px;padding:8px 12px 4px;margin-bottom:42px;align-items:center}
-  .ctrl-row .sep{display:none}
+  /* 手机上不用三段分组：把两层的 display 拆掉，让按钮直接当网格项（下面按 grid-area 排） */
+  .ctrl-row .side,.ctrl-row .trio{display:contents}
   .ctrl-row button{height:38px;padding:0 4px;font-size:13px;white-space:nowrap;
     overflow:hidden;text-overflow:ellipsis;border-radius:10px}
   #prev{grid-area:1/2;justify-self:center;align-self:center;
@@ -371,9 +383,10 @@ body.focus #stage{background:radial-gradient(circle at 50% 35%,#1b2233 0,#0a0c11
   #tTitle{font-size:16px}
   #tSub{display:none}
   .seek-row{padding:2px 14px 0}
-  /* 横屏宽度足够，回到一行平铺（8 个按钮约 470px，844px 屏放得下） */
-  .ctrl-row{display:flex;flex-wrap:nowrap;justify-content:center;gap:6px;
+  /* 横屏宽度足够：回到一行三段（跟桌面同一套），播放键仍在正中 */
+  .ctrl-row{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;
     padding:2px 10px 4px;margin-bottom:0;overflow:hidden}
+  .ctrl-row .side,.ctrl-row .trio{display:flex;flex-flow:row nowrap;gap:6px;min-width:0}
   .ctrl-row button{height:38px;font-size:13px;padding:0 9px}
   .ctrl-row button.main{width:44px;height:44px;font-size:20px}
   .ctrl-row button#fav{width:38px;height:38px;font-size:19px}

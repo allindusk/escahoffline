@@ -9,7 +9,8 @@ NPC / サポーター 既不是稀有度、也没有独立剧情，不抓（用�
 
 典型用法：
 * 本地/CI 手动跑一次：``python tools/scrape_wiki.py``
-* GitHub Actions 每天定时跑（见 ``.github/workflows/wiki-daily.yml``），
+* GitHub Actions 每天定时跑（见 ``.github/workflows/wiki-daily.yml``；那个工作流
+  只用 workflow_dispatch，由仓库外的定时任务 ``gh workflow run`` 触发），
   产物 ``char_meta.json`` 提交回仓库，客户端"更新剧情"时从 GitHub 拉取，
   用户侧走普通网络即可，不需要代理。
 

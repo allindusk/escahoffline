@@ -26,11 +26,10 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import time
 import zipfile
 
-from . import paths
+from . import paths, proc
 
 RASTER = (".png", ".jpg", ".jpeg", ".bmp")
 
@@ -442,8 +441,12 @@ def _upscale_one_cugan(exe: str, workdir: str, src: str, dst: str,
         cmd = [exe, "-i", src, "-o", tmp,
                "-n", str(int(denoise)), "-s", str(int(scale)),
                "-m", _CUGAN_MODEL, "-f", "png", "-j", _CUGAN_THREADS]
-        r = subprocess.run(cmd, cwd=workdir or None, capture_output=True,
-                           timeout=900)
+        # 走 proc.run：Windows 上给子进程加 CREATE_NO_WINDOW。
+        # 这里以前是裸 subprocess.run —— 服务本身有控制台时子进程继承它、看不到窗口，
+        # 但**没有控制台**的进程（更新器、被计划任务/无窗口方式拉起的服务）里
+        # 每调一次 Real-CUGAN 就会弹一个黑窗（2026-12-13 与更新器闪窗同一类问题）。
+        r = proc.run(cmd, cwd=workdir or None, capture_output=True,
+                     timeout=900)
         if r.returncode != 0 or not os.path.exists(tmp):
             err = (r.stderr or b"").decode("utf-8", "replace").strip()
             _CUGAN_LAST_ERR = f"rc={r.returncode} {err[:300]}"

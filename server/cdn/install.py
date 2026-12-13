@@ -26,6 +26,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 
@@ -342,13 +343,64 @@ def invalidate_units() -> None:
     # 横幅/头像完成度还是旧值，前端据此不发图请求（2026-11-17）。
     _PUBLIC_STATUS_CACHE["data"] = None
     _VOICE_STATE_CACHE["data"] = None
+    _STORY_VOICE_CACHE["data"] = None
+
+
+#: 清单里**带剧情语音包**的单元集合（``char_12`` / ``adv_main_3`` / ``adv_op``）。
+#: 用来区分两种"语音目录不在"：
+#:   · 官方本来没配语音 → ``soft-missing``（无语音，补不出来）
+#:   · 官方有、本机目录被删（「卸载语音」）→ ``voice-missing``
+_STORY_VOICE_CACHE: dict = {"at": 0.0, "data": None}
+_STORY_VOICE_TTL = 120.0
+
+
+def story_voice_units(force: bool = False) -> set[str]:
+    """清单里有剧情语音包的单元集合。
+
+    只遍历清单 key 一次，不走 ``adv_voice_bundles`` 的逐单元扫描（那会
+    25k × 200 次前缀比较）。没有清单时返回空集 —— 保持旧口径，不触发下载。
+    """
+    c = _STORY_VOICE_CACHE
+    now = time.time()
+    if not force and c["data"] is not None and now - c["at"] < _STORY_VOICE_TTL:
+        return c["data"]
+    out: set[str] = set()
+    try:
+        if not manifest.has_manifest():
+            return out
+        idx = manifest.load_index()
+        for name in idx:
+            if name.startswith("bundle_voice_adv_char_"):
+                rest = name[len("bundle_voice_adv_char_"):]
+                cid = rest.split("_", 1)[0]
+                if cid.isdigit():
+                    out.add("char_%d" % int(cid))
+                continue
+            if not name.startswith("bundle_voice_adv_"):
+                continue
+            rest = name[len("bundle_voice_adv_"):]
+            parts = rest.split("_")
+            kind = parts[0]
+            # main / event / other：<kind>_<no>_<seg>
+            if (kind in ("main", "event", "other") and len(parts) >= 3
+                    and parts[1].isdigit() and parts[2].isdigit()):
+                out.add("adv_%s_%d" % (kind, int(parts[1])))
+            # op / tutorial：<kind>_<seg>（整个类型只有一个包）
+            elif (kind in ("op", "tutorial") and len(parts) >= 2
+                    and parts[1].isdigit()):
+                out.add("adv_" + kind)
+    except Exception:                                            # noqa: BLE001
+        return out
+    c.update(at=now, data=out)
+    return out
 
 
 def unit_state(key: str) -> str:
     """本地某部剧情的状态（以**磁盘文件**为证据，不依赖任何记账文件）。
 
-    ``ready``        剧本 + 语音都在
-    ``soft-missing`` 只有剧本，没语音（能播，静音）
+    ``ready``        剧本 + 剧情语音都在
+    ``voice-missing`` 剧本在、剧情语音被「卸载语音」删了（官方源有语音，可重装）
+    ``soft-missing`` 只有剧本，没语音（官方源本来就没有，补不出来）
     ``partial``      剧本文件异常小（解包中断）
     ``missing``      没装
     """
@@ -365,6 +417,9 @@ def unit_state(key: str) -> str:
     # 而语音目录只有"安装时创建"这一条来源，存在即视为有语音。
     if os.path.isdir(vdir):
         return "ready"
+    # 官方有语音包、目录却不在：只可能是用户点了「卸载语音」。
+    if key in story_voice_units():
+        return "voice-missing"
     return "soft-missing"
 
 
@@ -1102,6 +1157,55 @@ def install_extras(unit: str, job=None, workers: int = 32) -> dict:
     # 立绘分组表跟 SD / 音声无关，补附加素材时不用重扫 1.9 万张立绘；
     # 整批结束由 run_install 统一重建一次即可。
     return {"unit": unit, "extras": done}
+
+
+def install_story_voice(unit: str, job=None, workers: int = 32) -> dict:
+    """只补这部剧的**剧情对白语音**（不碰剧本 / 图片 / 角色音声）。
+
+    入口是「卸载语音」之后重新勾选安装：卸载只删了 ``media/audio/<unit>/``
+    里解出来的音频，bundle 缓存还在，所以这里基本只是重新解包，很快。
+    """
+    config.ensure_dirs()
+    with _capture(job):
+        mf = select.Manifest(ensure_manifest(job))
+        if unit.startswith("char_"):
+            try:
+                cid = int(unit[5:])
+            except ValueError as e:
+                raise _E("E-ID", f"角色标识不对：{unit}") from e
+            names = mf.voices(cid)
+            if not names:
+                return {"unit": unit, "voice": 0,
+                        "skipped": "官方没有这部角色剧情的语音包"}
+            if job is not None:
+                job.log(f"下载剧情语音（{len(names)} 个包）")
+            stages.fetch(_entries(mf, names), workers, f"char{cid} 剧情语音",
+                         skip=True, pause_event=_pe(job), job=job)
+            stat = stages.export_voices(cid, workers=workers)
+            _warn_voice_fail(job, stat, "这部剧")
+            return {"unit": unit, "voice": stat.get("new", 0),
+                    "bytes": stat.get("bytes", 0)}
+        kind_no = select.parse_story_key(unit)
+        if not kind_no:
+            raise _E("E-ID", f"无法识别的剧情标识：{unit}")
+        kind, no = kind_no
+        bundles = select.adv_voice_bundles(mf.index, kind, no)
+        if not bundles:
+            return {"unit": unit, "voice": 0,
+                    "skipped": "官方没有这部剧的语音包"}
+        if job is not None:
+            job.log(f"下载剧情语音（{len(bundles)} 个包）")
+        stages.fetch(_entries(mf, bundles), workers, f"{unit} 剧情语音",
+                     skip=True, pause_event=_pe(job), job=job)
+        stat = stages.export_adv_voices(unit, bundles)
+        _warn_voice_fail(job, stat, "这部剧")
+        # advindex 的 voiceRes 决定 adv 侧栏/播放器认不认这些语音，补完要重算。
+        try:
+            stages.sync_advindex()
+        except Exception:                                        # noqa: BLE001
+            pass
+        return {"unit": unit, "voice": stat.get("new", 0),
+                "bytes": stat.get("bytes", 0)}
 
 
 def _profile_ids() -> set[str]:
@@ -2542,6 +2646,49 @@ def uninstall(unit: str, drop_cache: bool = False, job=None) -> dict:
         job.log(f"[{unit}] 删除 {files} 个文件 / 释放 {freed / 1048576:.1f} MB")
     if drop_cache:
         out["cache"] = prune_cache(job, dry=False)
+    invalidate_units()
+    return out
+
+
+def uninstall_voice(unit: str, job=None) -> dict:
+    """只卸载这部剧的**剧情对白语音**，剧本 / 图片 / 角色音声都不动。
+
+    删的是 ``media/audio/<角色编号或剧情 key>/``；``media/audio/voice/<编号>/``
+    是原声集里的角色音声，占用不大且单独管理，**绝不在这里删**。
+    bundle 缓存保留，所以以后勾上这部剧点「开始安装」可快速恢复语音。
+    """
+    if not (unit.startswith("char_") or unit.startswith("adv_")):
+        raise ValueError(f"无法识别的剧情标识：{unit}")
+    vname = unit[5:] if unit.startswith("char_") else unit
+    audio_root = os.path.abspath(config.AUDIO)
+    vdir = os.path.abspath(os.path.join(audio_root, vname))
+    # 防呆：目标必须正好是 AUDIO 的下一层，且不能是 voice / sfx 这些公共目录。
+    if (os.path.dirname(vdir) != audio_root
+            or os.path.basename(vdir) in ("voice", "sfx")):
+        raise ValueError("语音目录不合法，已取消")
+
+    files = 0
+    freed = 0
+    if os.path.isdir(vdir):
+        for root, _dirs, names in os.walk(vdir):
+            for n in names:
+                p = os.path.join(root, n)
+                try:
+                    sz = os.path.getsize(p)
+                except OSError:
+                    sz = 0
+                try:
+                    os.remove(p)
+                    files += 1
+                    freed += sz
+                except OSError:
+                    pass
+        shutil.rmtree(vdir, ignore_errors=True)
+
+    out = {"unit": unit, "files": files, "bytes": freed}
+    if job is not None:
+        job.log(f"[{unit}] 删除剧情语音 {files} 个文件 / "
+                f"释放 {freed / 1048576:.1f} MB")
     invalidate_units()
     return out
 

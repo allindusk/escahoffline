@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>资源管理 · 超昂大战 角色剧情离线阅读器</title>
-<link rel="stylesheet" href="assets/css/setup.css?v=1202b">
+<link rel="stylesheet" href="assets/css/setup.css?v=1213a">
 <link rel="stylesheet" href="assets/css/extras.css?v=1123a">
 <!-- 剧情列表（②剧情安装 / ③提高CG画质 / ⑤翻译 三页共用），与播放器侧栏同一套观感 -->
 <link rel="stylesheet" href="assets/css/storylist.css?v=1207b">
@@ -64,9 +64,11 @@
       <div class="statGrid" id="ovStats"></div>
 
       <div class="tip">
-        <b>第一次用建议：</b>先点「下载基础数据」（目录 + 公共素材一次下齐）→再去「剧情安装」勾一个想看的角色 →「开始安装」→ 等 <span data-fact="secUnit">…</span> →回「角色剧情」页点它就能播。全程不用你准备任何文件。
-        <br>
-        <b>下载前提醒：</b><b>最好先关掉代理 / VPN 再下载</b> —— 代理按流量计费，一部剧情 <span data-fact="unitEach">…</span>、全部 <span data-fact="allAssets">…</span>，很容易把额度用光。挂代理的话梯子速度决定下载速度。
+        <b>第一次用：</b>下基础数据 → 装一个角色 → 回「角色剧情」点它开播。全程不用准备任何文件。
+        <details class="explain" style="margin:10px 0 0">
+          <summary>下载前提醒（代理 / 流量）</summary>
+          <p><b>最好先关掉代理 / VPN</b>：代理按流量计费，一部剧情 <span data-fact="unitEach">…</span>、全部 <span data-fact="allAssets">…</span>，很容易把额度用光；挂代理时速度也由梯子决定。</p>
+        </details>
       </div>
     </section>
 
@@ -74,7 +76,7 @@
     <section id="sec-packs">
       <h2>剧情安装</h2>
       <p class="lead">
-        勾一部想看的剧情，点「开始安装」，程序会自己把它下载下来装好 ——语音、立绘、CG 一次齐活，这个角色的立绘还会<b>整套</b>装上（剧情里没出现过的表情也有）。你要做的只有勾选和等待。
+        勾一部想看的剧情，点「开始安装」：语音、立绘、CG 一次装好，这个角色的立绘还会<b>整套</b>装上。
       </p>
 
       <div class="optbox">
@@ -126,8 +128,12 @@
       </div>
 
       <div class="selbar">
+        <button class="primary" id="btnInstall" disabled>开始安装</button>
+        <button id="btnUninstall" class="danger" disabled
+          data-tip="删除所选剧情已解包的剧本、剧情语音、头像和独占立绘；背景 / CG / 公共素材保留。资源包缓存保留，重装不用重新下载。">卸载</button>
+        <button id="btnUninstallVoice" disabled
+          data-tip="音频文件占用空间较大，所以提供单独卸载语音的功能。剧情播放不受影响，只是不再播放角色剧情的对白语音；角色音声占用空间不大，会保留。">卸载语音</button>
         <span id="selInfo">未选择</span>
-        <button class="primary" id="btnInstall">开始安装</button>
       </div>
       <p class="warn" id="noSrcWarn" hidden>
         ⚠ 还没有可用的下载地址。到「设置 → 下载源」里换一个镜像，或者稍后重试（官方地址偶尔会抽风）。
@@ -141,7 +147,7 @@
            比读十行说明有用 -->
       <div class="leadrow">
         <p class="lead">
-          把已经装好的图片<b>放大成高清版</b>，看着更清楚。原图不会被改动，随时能反悔；想删高清图、看占了多少空间，都在「设置 / 清理空间」页。
+          把已装好的图片<b>放大成高清版</b>，原图不动，随时能反悔。占多少空间、怎么删，在「设置 / 清理空间」。
         </p>
         <button class="cmpbtn" id="btnCmpDemo">
           <span class="cmpbtn-ico">🔍</span>
@@ -200,7 +206,7 @@
         <!-- 以下三块原在「剧情安装」页，讲的全是超分本身，统一收到本页 -->
         <div class="optrow" style="margin-top:14px">
           <label class="chk"><input type="checkbox" id="optUpscale"> 装剧情时<b>顺手把这部剧的图也变高清</b></label>
-          <span class="hint">2 倍放大，只处理那次装的剧情，不碰别的；要在这里勾上，回「剧情安装」点开始安装时才生效</span>
+          <span class="hint">只处理那次装的剧情，不碰别的</span>
         </div>
 
         <div class="warn ups-warn">
@@ -249,9 +255,10 @@
 
       <div class="panel">
         <h3>图片格式（自动处理，不用管）</h3>
-        <p class="dim">
-          下载下来的图片会<b>自动压成更小体积的格式</b>，画质几乎看不出差别，但硬盘能省下三到四成。<b>这一步没有开关，也不需要你设置。</b>
-        </p>
+        <details class="explain">
+          <summary>会自动做什么？</summary>
+          <p>下载下来的图片会<b>自动压成更小体积的格式</b>，画质几乎看不出差别，硬盘能省三到四成。没有开关，也不需要设置。</p>
+        </details>
       </div>
 
     </section>
@@ -263,19 +270,13 @@
       <div class="panel">
         <h3>导出剧情视频（mp4）</h3>
         <p class="dim">
-          把剧情做成一个 <b>1080p 的 mp4 视频</b>，声音和画面都是对的，<b>不用另装任何软件</b>；勾多段会合成一条。
-        </p>
-        <p class="dim">
-          速度：每句约 <b data-fact="secExportLine">…</b>。一段 100 多句 ≈ <b data-fact="secExportPart">…</b>；6 段全导 ≈ <b data-fact="secExportAll">…</b>。期间可以关掉这个页面，任务会在后台继续。
+          做成 <b>1080p 的 mp4</b>，不用另装软件；勾多段会合成一条。每句约 <b data-fact="secExportLine">…</b>，
+          6 段全导约 <b data-fact="secExportAll">…</b>。期间可以关掉页面，任务在后台继续。
         </p>
 
         <!-- 逐句定格的固有局限：元素齐全，但"运动过程"没法截出来 -->
-        <div class="warn" style="margin:10px 0 4px;line-height:1.9">
-          <b>⚠ 先说清楚：导出的视频会比播放器里"静"一些</b><br>
-          导出是把每句台词画面<b>一张张拍下来</b>再拼成视频的。所以
-          <b>震屏、闪光、立绘弹跳</b>这类"动"的效果，<b>东西都在、位置也对，但动不起来</b>。
-          <br>
-          想看完整演出节奏，<b>请用播放器看</b>；导出更适合收藏、留档、截图分享。
+        <div class="warn" style="margin:10px 0 4px">
+          <b>⚠ 导出是逐句拍图</b>：震屏、闪光这类动效不会动。想还原完整的演出效果，可以选择录屏。
         </div>
 
         <div class="optrow">
@@ -369,7 +370,7 @@
       <div class="panel">
         <h3>在播放器里逐部翻译（推荐）</h3>
         <p class="dim">
-          打开任意剧情 → 点控制条上的「翻译」→ 导出原文 txt → 让 AI 按文件头的说明翻译 →选文件导回 → F5 刷新就能看到中文。
+          打开剧情 → 控制条「翻译」→ 导出原文 → 让 AI 按文件头说明翻译 → 导回 → F5 刷新。
         </p>
         <div class="optrow">
           <button class="primary" onclick="location.href='index.html'">去播放器</button>
@@ -379,7 +380,7 @@
       <div class="panel">
         <h3>导入译文（txt / 文件夹 / zip 压缩包）</h3>
         <p class="dim">
-          <b>导一部、一次导很多部都行</b>：选<b>多个 txt</b>、选<b>整个文件夹</b>、或选一个 <b>zip 压缩包</b>。<b>是哪部剧情会自动认</b>，不用你一个个填。
+          多个 txt、整个文件夹、zip 都行；<b>是哪部剧情会自动认</b>。
         </p>
         <!-- 三步式：① 文件在哪 → ② 选文件 → ③ 导入方式 + 导入。
              以前「类型 / 选文件 / 合并覆盖 / 导入」四样平铺成一行，用户看不出先后，
@@ -421,14 +422,15 @@
         </div>
         <input type="file" id="trInput" multiple accept=".txt" hidden>
         <div id="trResult" class="dim"></div>
-        <p class="dim" style="margin:10px 0 0">
-          <b>只认本页导出的原文。</b>把开头「剧情标识」那一行删了、或者整份重写过，程序就认不出是哪部剧情 —— 重新导出原文、填好再导一次就行。
-        </p>
+        <details class="explain" style="margin-top:4px">
+          <summary>认不出是哪部剧情？</summary>
+          <p><b>只认本页导出的原文。</b>把开头「剧情标识」一行删了，或整份重写过，就认不出来 —— 重新导出原文再导一次。</p>
+        </details>
       </div>
       <div class="panel">
         <h3>批量导出（备份 / 批量翻译）</h3>
         <p class="dim">
-          把<b>勾选的剧情</b>原文打成一个 zip，方便备份，或者一次全丢给 AI 翻。翻好之后用上面的「导入译文」导回即可。<b>只有装好的剧情能勾。</b>
+          把勾选的剧情原文打成 zip，方便备份或一次丢给 AI 翻。<b>只有装好的剧情能勾。</b>
         </p>
         <!-- 全选 / 清空 / 导出挤在一行：导出是这一屏的主操作，放最右边（margin-left:auto 顶到行尾），
              省掉原来列表下面那一行，滚动时也不用先滚到底才找得到按钮。 -->
@@ -438,8 +440,13 @@
           <button class="small" id="trNotTrans" title="勾选当前筛选里还没有译文的（只算已安装的剧情）">全选未翻译</button>
           <button class="small" id="trNone">清空</button>
           <span class="hint" id="trSelInfo">未选择剧情</span>
-          <span id="trExpResult" class="dim" style="margin-left:auto"></span>
+        </div>
+        <div id="trBar" class="sl-bar" style="border:1px solid var(--line);border-radius:10px 10px 0 0;margin-top:10px"></div>
+        <div id="trList" class="sl-list" style="border:1px solid var(--line);border-top:none;border-radius:0 0 10px 10px"></div>
+        <!-- 主操作和 ② 一样放在列表外、单独一条左对齐：按钮不跟着选择统计左右跑 -->
+        <div class="selbar">
           <button class="primary" id="btnTrExport">导出所选剧情</button>
+          <span id="trExpResult" class="dim"></span>
         </div>
         <!-- 导出后的去向：和「④ 导出」页同一个开关（存的是同一个设置），
              就在按钮下面，导完不用再去别处找文件夹 -->
@@ -449,8 +456,6 @@
           <button class="small" id="btnOpenExpTr">打开导出目录</button>
         </div>
         <div id="trExpLast" class="lastres">导出后，这里会显示文件名和保存位置。</div>
-        <div id="trBar" class="sl-bar" style="border:1px solid var(--line);border-radius:10px 10px 0 0;margin-top:10px"></div>
-        <div id="trList" class="sl-list" style="border:1px solid var(--line);border-top:none;border-radius:0 0 10px 10px"></div>
       </div>
     </section>
 
@@ -461,11 +466,15 @@
       <div class="panel">
         <h3>更新剧情目录（有新剧情时点一次）</h3>
         <p class="dim">
-          点一下，程序会去问官方"有没有新剧情"，大约 <b data-fact="secCatalog">…</b>。顺便把角色的稀有度、实装日期也刷新一遍。公共素材（背景 / 音乐 / 音效 / 头像 / 剧情横幅）<b>少了哪几个会自动补上</b>——新角色的头像和剧情横幅也在里面，只下缺的，已有的跳过。
+          有新剧情时点一下（约 <b data-fact="secCatalog">…</b>）。清单没变几秒就结束，变了才下载；缺的公共素材（头像 / 剧情横幅）会自动补。
         </p>
         <p class="dim" style="margin-top:8px">
-          <b>更新剧情时建议等官方开服满 1 小时以后再点。</b>
+          <b>建议等官方开服满 1 小时后再点。</b>
         </p>
+        <details class="explain">
+          <summary>更新一次会刷新什么？</summary>
+          <p>剧情目录、角色的稀有度 / 实装日期；背景 / 音乐 / 音效 / 头像 / 剧情横幅少了哪几个补哪几个，只下缺的，已有的跳过。</p>
+        </details>
         <div class="optrow">
           <button id="btnRefreshManifest">更新剧情目录</button>
           <span id="manResult" class="dim"></span>
@@ -482,14 +491,13 @@
       <div class="panel">
         <h3>更新程序本体</h3>
         <p class="dim">
-          点「检查程序更新」看有没有新版；有新版本再点右边那个按钮，程序会自己换好文件并重启。<b>发现有新版时，下面会列出本次更新修了什么。</b>整个过程中
-          <b>你的素材、译文、设置一个都不会丢</b>。
+          点「检查程序更新」；有新版本会列出更新内容，点「下载并应用」自动换好并重启，<b>素材 / 译文 / 设置都不会丢</b>。
         </p>
         <div class="optrow">
           <label class="chk"><input type="checkbox" id="setAutoCheck">
             每次启动程序后检查更新</label>
           <span class="hint">
-            默认勾选：启动后<b>只查一次</b>有没有新版，有就在页面顶部提示一句（<b>不会自动下载、不会自动重启</b>）。不想让它联网就取消勾选。
+            启动后只查一次，<b>不自动下载、不自动重启</b>；不想联网就取消勾选。
           </span>
         </div>
         <div class="optrow" style="margin-top:8px">
@@ -515,7 +523,7 @@
     <section id="sec-settings">
       <h2>设置 / 清理空间</h2>
       <p class="lead">
-        空间都花在哪、哪些能安全删掉、删了会有什么影响 —— 这一页负责说清并动手。
+        空间花在哪、哪些能删，都在这一页。
       </p>
 
       <div class="panel">
@@ -546,67 +554,53 @@
         <div class="cleanRow">
           <div class="cleanMain">
             <b>资源包缓存</b><span class="dim" id="cBundles">统计中…</span>
+            <span class="qhint" tabindex="0" data-tip="下载回来的原始压缩包。安装时已经解开成图片 / 语音 / 剧本，删掉不影响播放；只有重新安装那部剧情时才会再下一次。">?</span>
           </div>
           <button data-clean="bundles">删除</button>
         </div>
-        <p class="dim smallnote">
-          这是下载回来的<b>原始压缩包</b>。安装时已经解开成图片 / 语音 / 剧本，所以<b>删掉不影响播放</b>；只有重新安装那部剧情时才会再下一次。
-        </p>
 
         <div class="cleanRow">
           <div class="cleanMain">
             <b>未被引用的缓存</b><span class="dim" id="pruneInfo">先扫描（不删），看清楚再决定</span>
+            <span class="qhint" tabindex="0" data-tip="卸载过的剧情、或官方改过名，旧压缩包会留在缓存里没人用。只删没有任何已装剧情在用的包；背景 / 音乐 / 音效 / 头像 / 剧情横幅一律保留。">?</span>
           </div>
           <button id="btnPrune">扫描</button>
           <button id="btnPruneGo" hidden>确认删除</button>
         </div>
-        <p class="dim smallnote">
-          卸载过的剧情、或者官方改过名，旧压缩包会留在缓存里没人用。这里只删<b>没有任何已装剧情在用</b>的包；背景 / 音乐 / 音效 / 头像 / 剧情横幅这些公共素材一律保留。
-        </p>
 
         <div class="cleanRow">
           <div class="cleanMain">
             <b>已被超分覆盖的原图</b><span class="dim" id="cOriginals">—</span>
+            <span class="qhint" tabindex="0" data-tip="只删已经有高清版的原图，删完照样播放。不可撤销：想反悔要重装那部剧情。">?</span>
           </div>
           <button id="btnDelOrig">删除</button>
         </div>
-        <p class="dim smallnote">
-          只删<b>已经有高清版</b>的原图，删完照样播放（播放器用高清版）。
-          <b>不可撤销</b>：想反悔要重装那部剧情。
-        </p>
 
         <div class="cleanRow">
           <div class="cleanMain">
             <b>超分高清图</b><span class="dim" id="cX2">统计中…</span>
+            <span class="qhint" tabindex="0" data-tip="删掉后立刻用回原图播放，不会黑图、不影响剧情；代价是画质变回去，想再要高清得重新跑一次超分。">?</span>
           </div>
           <button data-clean="x2" class="danger">全部删除</button>
         </div>
-        <p class="dim smallnote">
-          删掉后<b>立刻用回原图播放</b>，不会黑图、不影响剧情；代价只是画质变回去，想再要高清得重新跑一次（比较慢）。临时腾空间才建议删。
-        </p>
 
         <div class="cleanRow">
           <div class="cleanMain">
             <b>导出成品</b><span class="dim" id="cExport">统计中…</span>
+            <span class="qhint" tabindex="0" data-tip="userdata/export/ 里的视频、CG 压缩包、导出的翻译 txt。想要的先拷走再清，删了之后要重新导一次。">?</span>
           </div>
           <button data-clean="export">清空</button>
           <button class="smallBtn" id="btnOpenExport2">打开目录</button>
         </div>
-        <p class="dim smallnote">
-          <code>userdata/export/</code> 里的视频、CG 压缩包、导出的翻译 txt。你想要的先拷走再清，删了之后要重新导一次。
-        </p>
 
         <div class="cleanRow">
           <div class="cleanMain">
             <b>日志与下载残留</b><span class="dim" id="cJunk">统计中…</span>
+            <span class="qhint" tabindex="0" data-tip="日志只用于排错，随便删（正在写的那个会跳过）；下载残留是没下完的临时文件和中断的录制文件，删了不影响已装剧情和已导出视频。">?</span>
           </div>
           <button data-clean="logs">清日志</button>
           <button data-clean="downloads">清残留</button>
         </div>
-        <p class="dim smallnote">
-          日志只用于排错，随便删（正在写的那个文件会被占用，跳过即可）；下载残留是没下完的下载留下的临时文件，
-          以及导出视频时传了一半就断掉的录制文件 —— 都是临时文件，删了不影响已装的剧情，也不影响已经导出好的视频。
-        </p>
 
         <div id="cleanResult" class="dim" style="margin-top:10px"></div>
       </div>
@@ -614,8 +608,7 @@
       <div class="panel">
         <h3>卸载某部剧情</h3>
         <p class="dim">
-          只想删掉一两部不看的剧情（而不是清理公共缓存），去「剧情安装」页：每部剧情右侧都有<b>卸载</b>按钮，只删它自己的剧本、语音和立绘，
-          <b>共用素材不会动</b>，别的剧情照常能看。
+          去「② 剧情安装」勾上不想看的剧情，点列表下方的「卸载」。只删这部剧自己的剧本、语音和立绘，<b>共用素材不动</b>。
         </p>
         <div class="optrow">
           <button id="btnGoPacks">去「剧情安装」</button>
@@ -625,7 +618,7 @@
       <div class="panel">
         <h3>下载源</h3>
         <p class="dim">
-          默认走<b>官方地址</b>，一般不需要动这里。只有在官方连不上时，才需要在下面换一个镜像地址。
+          默认走<b>官方地址</b>，连不上时才需要换镜像。
         </p>
         <details class="explain"><summary>要改下载地址点这里</summary>
           <div class="optrow" style="margin-top:8px">
@@ -643,10 +636,11 @@
           <button id="btnOpenMedia">打开资源目录</button>
           <button id="btnOpenLogs">打开日志目录</button>
         </div>
-        <p class="dim">
-          <b>数据目录</b>：设置、日志、资源包缓存、导出成品都在里面。删掉这个文件夹等于<b>恢复出厂</b>（素材要重装）。<br>
-          <b>资源目录</b>：解出来的图片和语音。<b>别手动删这里</b>，要清就在上面清。
-        </p>
+        <details class="explain" style="margin-top:2px">
+          <summary>这几个目录分别是什么？</summary>
+          <p><b>数据目录</b>：设置、日志、资源包缓存、导出成品都在里面。删掉等于<b>恢复出厂</b>（素材要重装）。</p>
+          <p><b>资源目录</b>：解出来的图片和语音。<b>别手动删</b>，要清就在上面清。</p>
+        </details>
       </div>
 
       <div class="panel">
@@ -656,21 +650,12 @@
           <button id="btnClearJobs">清空已完成任务</button>
           <button id="btnShutdown">停止本地服务</button>
         </div>
-        <p class="dim">
-          <b>检查并修复立绘</b>：早前版本装好的立绘，个别会出现三种毛病 ——
-          <b>脸和身体半透明、透出底色像一块色块</b>，
-          <b>脸偏亮、身体偏暗</b>，
-          以及<b>表情差分错位</b>（眼睛嘴巴贴歪了、和脸对不上）。
-          更新程序本身改不了已经生成的图，
-          点一下这里让程序把装好的立绘全部检查一遍，有问题的重新生成。
-          如果你之前做过「提高CG画质」，这些组的高清图也会一起重做
-          （不然页面读的还是那张旧的）；没做过高清化就快得多。
-          通常 1~3 分钟，做过高清化的会再久一些，期间可以继续用别的页面；
-          本来没问题的不会动。<br>
-          <b>清空已完成任务</b>：把页面底部进度条里的历史记录清掉（只清显示，已经装好的剧情、导出的文件都不受影响）。看着乱就点一下。<br>
-          <b>停止本地服务</b>：关掉后台程序，本页面会立刻失效。想再用就重新双击
-          <code>启动.bat</code>。
-        </p>
+        <details class="explain">
+          <summary>三个按钮分别做什么？</summary>
+          <p><b>检查并修复立绘</b>：早前版本装好的立绘可能出现半透明色块、脸亮身体暗、表情贴歪。点一下会全部检查，有问题的重新生成（做过高清的会一起重做）。通常 1~3 分钟，没问题的不会动。</p>
+          <p><b>清空已完成任务</b>：只清底部进度条的历史记录，已装剧情和导出文件不受影响。</p>
+          <p><b>停止本地服务</b>：关掉后台程序，本页立刻失效；想再用就重新双击 <code>启动.bat</code>。</p>
+        </details>
         <!-- 体检结论留在这里：底部任务条十几秒就会自己收起，不然
              「没有发现需要修的立绘」一闪就没了（2026-11-16 反馈）。
              用 .tip（带左侧高亮条）而不是普通说明小字，结论要显眼。 -->
@@ -679,97 +664,93 @@
 
       <div class="panel">
         <h3>卸载</h3>
-        <p>
-          本程序是<b>免安装的便携程序</b>：不写注册表、不装系统服务、不往
-          <code>Program Files</code> 或 AppData 里塞东西。
-          <b>删除整个程序文件夹就等于完全卸载</b>，不会留下任何残留。
-        </p>
-        <p class="dim">
-          唯一的例外是你自己生成的东西，都在程序文件夹里的 <code>userdata/</code>：已下载的素材、译文、导出成品、日志、设置。<br>
-          想保留就先把 <code>userdata/</code> 整个拷出来；想彻底清净就一起删掉。删之前记得先点上面的「停止本地服务」（或直接关掉那个黑色命令行窗口），否则文件被占用、删不干净。
-        </p>
+        <details class="explain" style="margin:2px 0 0">
+          <summary>怎么彻底卸载？</summary>
+          <p>本程序是<b>免安装便携程序</b>：不写注册表、不装系统服务、不往 <code>Program Files</code> 或 AppData 塞东西。<b>删除整个程序文件夹 = 完全卸载</b>。</p>
+          <p>你生成的东西都在程序文件夹里的 <code>userdata/</code>：素材、译文、导出成品、日志、设置。想留就先整个拷出来；想彻底清净就一起删。删之前先点「停止本地服务」或关掉黑色窗口，否则文件被占用删不干净。</p>
+        </details>
       </div>
     </section>
 
     <!-- ================= 帮助 ================= -->
     <section id="sec-help">
       <h2>帮助</h2>
+      <p class="lead">
+        三步就能开始看。遇到问题先查「常见问题」，按钮找不到再看「几个容易找不到的地方」。
+      </p>
       <div class="panel">
         <h3>这个项目是什么</h3>
         <p>
-          把《超昂大战》的角色个人剧情做成<b>能离线翻阅的阅读器</b>：还原原作演出（背景 / 立绘 / CG / 语音 / 音乐），<b>可以导入中文译文</b>，也能导出视频和 CG。
+          把《超昂大战》的剧情做成<b>能离线翻阅的阅读器</b>：背景、立绘、CG、语音、音乐都按原作演出播放；
+          还能导入中文译文、导出视频和 CG。
         </p>
         <p class="dim">
-          <b>程序是开源的，游戏素材不在里面</b> —— 第一次用要去「剧情安装」页
-          <b>自己下载</b>。中文译文也不附带，需要自己翻或用 AI 翻了导进来。
+          <b>不带素材，也不带译文。</b>素材要自己下；中文要自己翻，或用 AI 翻好再导进来。
         </p>
       </div>
       <div class="panel">
         <h3>三步上手</h3>
         <ol class="steps">
-          <li><b>下基础数据</b>：左边「① 概览 / 快速开始」点「下载基础数据」。背景和音乐所有剧情共用，一次下齐最省事。</li>
-          <li><b>装一部剧情</b>：「② 剧情安装」→ 勾想看的角色或章节 → 点「开始安装」。</li>
-          <li><b>开始看</b>：回「角色剧情」→ 左边点角色就播。想要中文，点播放器里的「翻译」。</li>
+          <li><b>下基础数据</b>：「① 概览」→「下载基础数据」。</li>
+          <li><b>装一部剧情</b>：「② 剧情安装」→ 勾一个角色 →「开始安装」。</li>
+          <li><b>开始看</b>：回「角色剧情」→ 点角色就能看。想要中文，点播放器的「翻译」。</li>
         </ol>
       </div>
       <div class="panel">
-        <h3>几个容易找不到的地方</h3>
-        <p class="dim">功能都在，只是位置不显眼 —— 这里一次说清。</p>
-        <details class="explain"><summary>想跳到剧情中间某一段</summary>
-          <p>播放器底下那条<b>进度条可以直接点</b>，点哪儿就跳到哪儿。正在播就接着播；
-            <b>已经暂停的话只跳过去、不会自己播</b>（等你看清楚再点播放）。</p></details>
-        <details class="explain"><summary>快捷键记不住 / 想换一个键</summary>
-          <p>播放器底下<b>最右边那个「?」</b>点一下，当前所有快捷键就列出来了，点别处或按 Esc 收起。
-            想换键位就打开播放器的「设置 → <b>播放/手势</b>」，点右边的按键再按新的键即可
-            （手机上没有物理键盘，那一段在手机上会自动隐藏）。</p></details>
-        <details class="explain"><summary>左边列表太占地方</summary>
-          <p>列表顶上点「收起」，或者按键盘上的 <b>[</b>，只留画面；再点一次就展开。</p></details>
-        <details class="explain"><summary>「其他」里的剧情怎么是一组一组的</summary>
-          <p>「其他」按游戏里的入口分好了组：打 BOSS、広域戦、殲滅戦、周年庆、愚人节、H 场景合集…一共 17 组。点组名就展开，里面的名字跟游戏里一模一样（来襲 その1、忍者 3、祝！3.5周年！！…）。</p></details>
-        <details class="explain"><summary>想先看看「变高清」到底能清楚多少</summary>
-          <p>「③ 提高CG画质」页右上角有个<b>「查看效果」</b>：左边是原来的样子，右边是变清楚之后的样子，中间那条竖线可以拖着比，还能全屏看。觉得不值就关掉，<b>不会动你的任何文件</b>。</p></details>
-        <details class="explain"><summary>高清图做完了，画面却没变清楚</summary>
-          <p>去「③ 提高CG画质」页最下面那个折叠项<b>「高清图做了，画面却没变清楚？」</b>，点一次里面的<b>「重新登记高清图」</b>（<span data-fact="secRebuild">…</span>）。它只是把已经做好的高清图重新数一遍、登记给播放器，<b>不会重新超分、也不动任何图片</b>。一般是把文件从别处拷过来、或者上次超分中途强退过，才需要这么修一下。</p></details>
-        <details class="explain"><summary>CG 页怎么只有角色的图，剧情的图在哪</summary>
-          <p>CG 页搜索框下面有一排小按钮：<b>角色 / 主线 / 活动 / 其他</b>，点一下就换一类。换到剧情那几类以后，左边列的是「哪一部剧情」；右上角的「⬇ 导出 CG」也能把这一批打包下来。</p></details>
-        <details class="explain"><summary>想让手机 / 另一台电脑也能看</summary>
-          <p>播放器右上角有 <b>「局域网二维码」</b>，点一下会出一个二维码：手机连<b>同一个 WiFi</b> 扫一下就能看；<b>另一台电脑</b>把弹出来的那行地址输进浏览器也行。扫不开的话，多半是电脑的安全软件把外面连进来的请求挡住了 ——启动时那个黑窗口里有一行提示，照着做一次就好。</p></details>
-        <details class="explain"><summary>想批量翻译，怎么一次挑出没翻过的</summary>
-          <p>「⑤ 翻译」页那排按钮里点<b>「全选未翻译」</b>（可以先把列表缩到你要的那一类），再点这一行最右边的<b>「导出所选剧情」</b>。翻好之后用上面的「批量导入」放回来。</p></details>
+        <h3>常见问题</h3>
+        <details class="explain"><summary>点角色提示「资源还没有下载」</summary>
+          <p>这部剧还没装。去「② 剧情安装」搜名字、勾上，点「开始安装」。</p></details>
+        <details class="explain"><summary>官方上新了，怎么更新</summary>
+          <p><b>1. 更新目录</b>：「⑥ 更新」→「更新剧情目录」。清单没变几秒就结束，变了会自己下新的。</p>
+          <p><b>2. 装新剧情</b>：「② 剧情安装」搜新角色，勾上点「开始安装」。</p>
+          <p class="dim">刚开服建议等一小时再点。装过的剧情不会重下；第 1 步会把缺的头像、剧情横幅一起补上。</p></details>
+        <details class="explain"><summary>有画面但没声音</summary>
+          <p>先看「基础数据」的公共素材下过没有 —— 音乐、音效所有剧情共用。下过还没声，点一下画面再播（浏览器会拦自动播放）。</p></details>
+        <details class="explain"><summary>下载很慢 / 到 100% 一直转</summary>
+          <p>慢就把「下载速度」调大（默认 32）；老失败调到 8–16，关掉代理 / VPN 和杀毒软件的 HTTPS 扫描。
+            到 100% 还在转是正常的（在解包），真不动就「暂停」再「继续」。</p></details>
+        <details class="explain"><summary>立绘缺脸 / 显示不完整</summary>
+          <p>约一成的特殊立绘在原作里就是分层图。设置里勾「显示不完整立绘」就能看到底图。</p></details>
+        <details class="explain"><summary>画面黑屏，提示「缺少画面素材」</summary>
+          <p>素材没下全、被清理或被安全软件删了。勾上这部剧点「开始安装」，只补缺的，不用重下。</p></details>
+        <details class="explain"><summary>以前装的剧情显示「缺全身立绘」</summary>
+          <p>这是新版本才补的素材。勾上那行点「开始安装」，只补全身立绘，不会重下剧情。</p></details>
+        <details class="explain"><summary>磁盘满了 / 想清理空间</summary>
+          <p>去「⑦ 设置 / 清理空间」，那里按用途列全了，还标了哪些删了不影响看。只想删一部剧情，在「剧情安装」勾上它，点列表下方的「卸载」。</p></details>
+        <details class="explain"><summary>想让新手引导再讲一遍</summary>
+          <p>点右上角的 <b>「?」</b>；播放器里按 <b>H</b> 也行。</p></details>
       </div>
       <div class="panel">
-        <h3>常见问题</h3>
-        <details class="explain"><summary>点角色提示"资源还没有下载"</summary>
-          <p>这部剧还没装。回「剧情安装」，勾上它（可以按名字搜），点「开始安装」。装好之后它会自动出现在播放器里。</p></details>
-        <details class="explain"><summary>官方出了新角色，剧情 / CG / 立绘怎么更新</summary>
-          <p>只有第 1 步是每次更新都要做的，后面两步看你要不要：</p>
-          <p><b>1. 更新目录</b>：「⑥ 更新」→ 点「更新剧情目录」（「② 剧情安装」页「基础数据 → 剧情目录」右边也有一个「更新目录」，
-            效果一样）。程序会去问官方有没有新剧情（大约 <b data-fact="secCatalog">…</b>），
-            顺便刷新新角色的稀有度和实装日期，并把缺的<b>头像、剧情横幅</b>等公共素材补上。</p>
-          <p><b>2. 装新剧情</b>：「② 剧情安装」→ 搜新角色的名字 → 勾上点「开始安装」。
-            <b>剧情、语音、立绘、CG 是一起下的</b>，装完播放器里就能点开看，CG 页、角色立绘页里也会出现这个角色
-            （这个角色的立绘会整套装上，剧情里没用到的表情也一起）。</p>
-          <p><b>3. 补齐全部立绘（可选）</b>：「② 剧情安装」页最上面的「基础数据」里，找到
-            <b>「全部立绘（含剧情里没用到的）」</b>点「安装」（以前装过就显示「补全」）。
-            这一项补的是<b>剧情里没出场的 NPC / 敌人</b>，以及更早版本装过的剧情没补齐的那部分。</p>
-          <p class="dim">想要更清楚的画面，可以再去「③ 提高CG画质」勾上「立绘 / CG」做高清；不做也能正常看。
-            官方刚开服时新内容可能还没上齐，<b>建议开服满 1 小时后再做第 1 步</b>。
-            另外，<b>公共素材（头像、剧情横幅）只有第 1 步会补</b>，只装剧情不会自动带过来。</p></details>
-        <details class="explain"><summary>有画面但没声音 / 没有背景音乐</summary>
-          <p>先看「基础数据」里的<b>公共素材</b>下过没有：背景、音乐、音效、头像、剧情横幅都是所有剧情共用的，
-            <b>不下就只有你装过的那几部剧情自带的东西</b>（侧栏没头像、剧情列表没标题横幅）。如果下过了还是没声音，用鼠标点一下画面再播（浏览器会拦自动播放）。</p></details>
-        <details class="explain"><summary>立绘缺脸 / 显示不完整</summary>
-          <p>约一成的特殊立绘，在游戏原作里本身就是分开画的（缺了脸部那一层）。播放器设置里勾上「显示不完整立绘」就能看到底图。</p></details>
-        <details class="explain"><summary>下载到 100% 了却一直在转</summary>
-          <p>正常。下完还要在原地「拆开装好」，这一步在进度条上接着往后走，
-            <b>不是卡住了</b>，等它走完就行。真的一动不动，就点一下「暂停」再「继续」。</p></details>
-        <details class="explain"><summary>下载很慢</summary>
-          <p>把「剧情安装」页的<b>下载速度</b>调大（32 最省时间）；老是失败就调小到 8–16。另外<b>下载前先关掉代理软件</b>——代理按流量计费，一部剧情 <span data-fact="unitEach">…</span>。</p></details>
-        <details class="explain"><summary>磁盘满了 / 想清理空间</summary>
-          <p>去「<b>设置 / 清理空间</b>」页，那里把占地方的东西按用途列全了，还会告诉你哪些删了不影响看：下载时留下的<b>临时文件</b>、没用的<b>旧缓存</b>、
-            <b>已经被高清版替换掉的原图</b>、<b>导出的成品</b>、<b>日志</b>。只想删某一部剧情，就在「剧情安装」里点那一行的「卸载」。</p></details>
-        <details class="explain"><summary>想让新手引导再讲一遍</summary>
-          <p>点页面右上角的 <b>「?」</b>（播放器里按 <b>H</b> 也行），引导会从头再放一次。这个「帮助」页往下就是常见问题，遇到怪现象先来这里翻一翻。</p></details>
+        <h3>几个容易找不到的地方</h3>
+        <p class="dim">功能都在，只是位置不显眼。</p>
+        <details class="explain"><summary>把当前画面做成分享图</summary>
+          <p>播放器顶栏的<b>分享图标</b>（在「局域网二维码」左边）。能勾几句台词拼成一张长图；
+            「复制」出来是 <b>.webp 图片</b>，粘到聊天窗口直接能看。</p></details>
+        <details class="explain"><summary>网页全屏（画面铺满，菜单收起）</summary>
+          <p>按 <b>Shift + F</b>，或在全屏按钮的菜单里选「网页全屏」；按 Esc 退出。</p></details>
+        <details class="explain"><summary>跳到剧情中间某一段</summary>
+          <p>播放器底下的<b>进度条可以直接点</b>，点哪儿跳哪儿。已暂停的话只跳过去、不会自己播。</p></details>
+        <details class="explain"><summary>快捷键记不住 / 想换键位</summary>
+          <p>控制条最右边的 <b>「?」</b> 列出全部快捷键；想换键去「设置 → 播放/手势」，点按键再按新键。</p></details>
+        <details class="explain"><summary>左边列表太占地方</summary>
+          <p>点列表顶上的「收起」，或按 <b>[</b>。再点一次展开。</p></details>
+        <details class="explain"><summary>「其他」里的剧情怎么是一组一组的</summary>
+          <p>按游戏里的入口分了 17 组（打 BOSS、広域戦、殲滅戦、周年庆、愚人节…），点组名展开。
+            整集都是漫画的会标「漫画」。</p></details>
+        <details class="explain"><summary>全身立绘在哪 / 想导出立绘和声音</summary>
+          <p>「角色立绘」页每个角色最后多一张<b>「全身立绘」</b>卡，能放大看；右上角「⬇ 导出立绘」打包成 zip。</p>
+          <p>声音在「原声集」页：切「角色音声」勾选，点「⬇ 导出勾选」。</p></details>
+        <details class="explain"><summary>想先看看「变高清」能清楚多少 / 做完没变清楚</summary>
+          <p>「③ 提高CG画质」右上角「查看效果」，左右拖对比，<b>不会动任何文件</b>。</p>
+          <p>做完没变清楚：点最下面「高清图做了，画面却没变清楚？」里的
+            <b>「重新登记高清图」</b>（<span data-fact="secRebuild">…</span>），只登记，不重做。</p></details>
+        <details class="explain"><summary>CG 页怎么只有角色的图，剧情的图在哪</summary>
+          <p>搜索框下面有「角色 / 主线 / 活动 / 其他」，点一下换一类；右上角「⬇ 导出 CG」能把这一批打包。</p></details>
+        <details class="explain"><summary>想让手机 / 另一台电脑也能看</summary>
+          <p>播放器右上角「局域网二维码」：手机连同一个 WiFi 扫码，或在那台电脑输入弹出来的地址。
+            扫不开多半是安全软件挡了，黑窗口里有提示。</p></details>
+        <details class="explain"><summary>想批量翻译，怎么一次挑出没翻过的</summary>
+          <p>「⑤ 翻译」点「全选未翻译」（先筛好分类），再点「导出所选剧情」。翻好用「批量导入」放回来。</p></details>
       </div>
       <div class="panel">
         <h3>关于本站</h3>
@@ -914,7 +895,7 @@
 <script src="assets/js/dialog.js?v=1117a"></script>
 <script src="assets/js/mediaui.js?v=1117b1"></script>
 <!-- 剧情列表组件：②③④⑤ 四页共用，排序口径走 common.js 的 ESC.sortItems -->
-<script src="assets/js/storylist.js?v=1207b"></script>
+<script src="assets/js/storylist.js?v=1213a"></script>
 <script src="assets/js/header.js?v=1130f"></script>
 <script src="assets/js/tour.js?v=1130a"></script>
 <script src="assets/js/miniplayer.js?v=1130a"></script>
@@ -927,7 +908,7 @@
      setup.js 里拼的提示文案直接用 FACT.t(...) -->
 <script src="assets/js/facts.js?v=1131a"></script>
 <script src="assets/js/tip.js?v=1202a"></script>
-<script src="assets/js/setup.js?v=1207b"></script>
+<script src="assets/js/setup.js?v=1213b"></script>
 <script src="assets/js/mobile.js?v=1117c"></script>
 </body>
 </html>

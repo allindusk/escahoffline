@@ -276,6 +276,16 @@ def run_install(job, units: list[str], workers: int = 32,
             skipped.append(u)
             job.log(f"[{i}/{len(units)}] 跳过 {u}：已就绪")
             _tally(u, "ready", [])
+        elif st == "voice-missing":
+            job.log(f"[{i}/{len(units)}] 补剧情语音 {u}")
+            try:
+                r = cdn_install.install_story_voice(u, job, workers)
+                ok.append(r)
+                _tally(u, "ready", [])
+            except Exception as e:                             # noqa: BLE001
+                failed.append({"unit": u, "error": str(e)[:300]})
+                job.log(f"[{u}] 补剧情语音失败：{e}")
+                _tally(u, "voice-missing", ["语音缺"])
         elif st == "soft-missing" and extra:
             job.log(f"[{i}/{len(units)}] 补附加素材 {u}（缺 "
                     f"{'/'.join(extra)}；语音源本身缺失，跳过剧情部分）")
@@ -466,6 +476,38 @@ def _run_uninstall(job, units: list[str], drop_cache: bool = False) -> dict:
     return {"removed": ok, "failed": failed}
 
 
+def _run_uninstall_voice(job, units: list[str]) -> dict:
+    """只卸载剧情对白语音（角色音声 / 剧本 / 图片都保留）。"""
+    job.set_items(len(units))
+    ok, failed = [], []
+    for i, u in enumerate(units, 1):
+        if job.cancelled:
+            job.state = "cancelled"
+            break
+        try:
+            r = cdn_install.uninstall_voice(u, job=job)
+            ok.append(r)
+        except Exception as e:                                 # noqa: BLE001
+            failed.append({"unit": u, "error": str(e)[:200]})
+            job.log(f"[{u}] 卸载语音失败：{e}")
+        job.items_done = i
+    freed = sum(x.get("bytes") or 0 for x in ok) / 1048576
+    if any(u.startswith("adv_") for u in units):
+        # advindex 里的 voiceRes 是 adv 侧栏/播放器判断有没有语音的来源；
+        # 删除语音后要重算一次（char 侧用 unit_state，不依赖它）。
+        try:
+            cdn_stages.sync_advindex()
+        except Exception as e:                                 # noqa: BLE001
+            job.log(f"刷新剧情索引失败（不影响卸载）：{e}")
+    if failed and not ok and not job.cancelled:
+        job.fail("全部卸载语音失败：" + failed[0]["error"])
+    else:
+        job.finish(f"已卸载 {len(ok)} 部剧情的语音，释放 {freed:.1f} MB"
+                   "（剧本和角色音声保留，可随时重新安装）")
+    job.detail["failed"] = failed
+    return {"removed": ok, "failed": failed}
+
+
 def _installed_char_units() -> list[str]:
     """当前装着的角色单元（给"全站级"任务登记占用用）。"""
     try:
@@ -616,15 +658,18 @@ def _sync_wiki(job, proxy: str | None) -> dict:
         raise
 
 
-def _refresh_manifest_and_wiki(job) -> dict:
+def _refresh_manifest_and_wiki(job, force: bool = False) -> dict:
     """一次做两件事：刷新官方清单 → 更新角色信息（稀有度 / 类型 / 实装日）。
 
     为什么合并成一个动作：用户点「更新」是想"把该更新的都更新了"，拆两个按钮
     只会让人漏点其中一个（而且第二步本来就依赖第一步刷出来的新剧情）。
     第 ② 步失败**不能拖垮第 ① 步** —— 清单已经刷新成功，用户至少要能看到
     新剧情列表。
+
+    ``force`` 透传给 :func:`cdn_manifest.refresh`：为 True 时不做"清单没变就
+    跳过"的条件请求，无条件重下（用户怀疑本地清单坏了时的退路）。
     """
-    res = _refresh_manifest(job)
+    res = _refresh_manifest(job, force=force)
     if job.cancelled:
         return res
     job.log("接着更新角色信息（类型 / 稀有度 / 实装日）…")
@@ -639,11 +684,15 @@ def _refresh_manifest_and_wiki(job) -> dict:
     return res
 
 
-def _refresh_manifest(job) -> dict:
+def _refresh_manifest(job, force: bool = False) -> dict:
     """重新拉官方清单（AES 解密），并算出"本地还没装的新剧情"。
 
     进度按"两份清单"计数（Manifest1Ex / Manifest2Ex）：单份下载 3.5 MB + 解密
     是一次不可再分的操作，所以这里给的是有意义的阶段进度，而不是假动画。
+
+    **没变就不下载**：每份清单先带上次记下的 ``Last-Modified`` 发条件请求，
+    服务器回 304 说明清单没更新 —— 省掉 3.6 MB 流量和一次解密（2026-12-13
+    用户要求：点「更新剧情目录」不该每次都重下资源列表）。
     """
     try:
         before = set()
@@ -655,18 +704,26 @@ def _refresh_manifest(job) -> dict:
     names = list(cdn_manifest.MANIFEST_NAMES)
     job.set_total(len(names), "个")      # 两份清单，别按字节显示成 "1 B/2 B"
     job.set_items(len(names))
+    changed = []
     for i, name in enumerate(names, 1):
         if job.cancelled:
             break
-        job.log(f"下载并解密 {name}（{i}/{len(names)}，约 "
-                f"{'3.5' if name.endswith('1Ex') else '1.5'} MB）…")
-        cdn_manifest.refresh(names=[name])
+        job.log(f"检查 {name} 有没有更新（{i}/{len(names)}，没变就不下载）…")
+        got = cdn_manifest.refresh(names=[name], force=force).get(name) or {}
+        if got.get("unchanged"):
+            # 别在这里写包数："没有变化，跳过下载（17836 个包）"会被读成
+            # "跳过了 17836 个文件没下载"（2026-12-13 用户反馈）。
+            job.log(f"{name} 没有变化，这次不用下载")
+        else:
+            changed.append(name)
+            job.log(f"{name} 已下载并解密（清单里 {got.get('bundles', 0)} 个包）")
         job.progress(done=i, message=f"{name} 完成")
         # items_total>1 时 snapshot 的百分比由 items 驱动（sub_progress 那条口径），
         # 只写 done 的话 items_done 永远是 0 —— 整段清单刷新显示成一直 0%，
         # 用户看到一条不动的进度条。这里同步一下。
         job.items_done = i
 
+    job.detail["manifestChanged"] = bool(changed)
     cdn_install.invalidate_units()
     # 「更新剧情目录」= 把该更新的都更新：清单刷新之后，把本机已装剧情的
     # 目录（标题 / 漫画标记 / 排序键）与「其他」分组也重建一遍 ——
@@ -684,8 +741,14 @@ def _refresh_manifest(job) -> dict:
     new = sorted(alln - before)
     job.detail["newUnits"] = new[:300]
     job.detail["totalUnits"] = len(alln)
-    job.log(f"清单已更新：云端共 {len(alln)} 部剧情"
-            + (f"，新增 {len(new)} 部" if new else "，没有新增"))
+    if not changed:
+        # 两份清单都是 304：一个字节都没下，别在界面上说"已更新"（用户会以为
+        # 白等了，或者怀疑程序没干活）。
+        job.log(f"资源清单没有变化（云端共 {len(alln)} 部剧情），这次没有下载"
+                + (f"，但发现 {len(new)} 部还没装的剧情" if new else ""))
+    else:
+        job.log(f"清单已更新：云端共 {len(alln)} 部剧情"
+                + (f"，新增 {len(new)} 部" if new else "，没有新增"))
 
     # 公共素材是必选包：清单变了就顺手补齐，用户不用再跑一趟
     add = _auto_fill_public(job)
@@ -1803,6 +1866,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                               lambda j: _run_uninstall(j, units, drop),
                               holds=units)
             return self._json({"job": job.snapshot()})
+        if path == "/api/uninstall/voice":
+            b = self._body()
+            units = b.get("units") or ([b["unit"]] if b.get("unit") else [])
+            units = [u for u in units if u]
+            if not units:
+                return self._err("没有选择要卸载语音的剧情")
+            busy = jobs.holders(units)
+            if busy:
+                who = "、".join(f"{x['unit']}（{x['title']}）" for x in busy[:3])
+                return self._err(f"这些剧情正被任务占用：{who}。"
+                                 "等它结束后再卸载语音，或先点「取消」停掉它")
+            job = jobs.submit("uninstall-voice", f"卸载 {len(units)} 部剧情的语音",
+                              lambda j: _run_uninstall_voice(j, units),
+                              holds=units)
+            return self._json({"job": job.snapshot()})
         if path == "/api/cdn/prune":
             b = self._body()
             dry = b.get("dry", True) is not False
@@ -1992,8 +2070,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._json({"ok": media.reset_overlay(kind)})
         if path == "/api/manifest/refresh":
             # 一个入口做两步：清单 → 角色信息（前端只有一个「更新」按钮）
+            # force=true：跳过"清单没变就不下载"的判断，强制重下（本地清单
+            # 被手工改坏、或怀疑 304 判错时的退路）。
+            force = bool((self._body() or {}).get("force"))
             job = jobs.submit("manifest", "刷新清单与角色信息",
-                              lambda j: _refresh_manifest_and_wiki(j))
+                              lambda j: _refresh_manifest_and_wiki(j, force=force))
             return self._json({"job": job.snapshot()})
         if path == "/api/wiki/sync":
             b = self._body()

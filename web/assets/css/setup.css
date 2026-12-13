@@ -243,7 +243,8 @@ details.explain li { margin-bottom: 2px; }
   margin-top: 12px; padding: 12px 16px; background: var(--bg2);
   border: 1px solid var(--line); border-radius: 12px;
 }
-.selbar #selInfo { margin-right: auto; font-size: 14.3px; color: var(--fg2); }
+/* 主操作按钮左对齐；选择统计靠右，按钮组不会因为文字变长而左右跳。 */
+.selbar #selInfo { margin-left: auto; font-size: 14.3px; color: var(--fg2); }
 .selbar #selInfo b { color: var(--acc2); }
 
 /* ---------------- 文件列表 ---------------- */
@@ -628,7 +629,10 @@ details.explain li { margin-bottom: 2px; }
    宽度让给名称后，说明列自己会折成两行，正好是要的效果。 */
 .basepack .bp-row { display: grid;
   grid-template-columns: max-content minmax(0, 1fr) auto;
-  align-items: center; gap: 12px;
+  /* 第一行文字对齐：说明列会折成两行，用 center 会把标题吊在
+     两行中间（2026-12 用户反馈「标题和详情不在一条线上」）。
+     baseline 让标题和说明的第一行同底；右侧按钮组单独居中。 */
+  align-items: baseline; gap: 12px;
   padding: 8px 0; border-top: 1px solid #2a3520; font-size: 14.3px; }
 .basepack .bp-row .nm { color: #dbe8f6; white-space: nowrap; }
 /* 行名与它的「可选」徽标同上：徽标本身绝不再折行 */
@@ -639,7 +643,7 @@ details.explain li { margin-bottom: 2px; }
    宁可这一行变两行，也不要把数字藏起来；名称列与状态徽标仍各自对齐。 */
 .basepack .bp-row .dim { min-width: 0; white-space: normal;
   overflow-wrap: anywhere; line-height: 1.55; }
-.basepack .bp-row > :last-child { justify-self: end; }
+.basepack .bp-row > :last-child { justify-self: end; align-self: center; }
 /* 每行末尾统一的状态徽标 */
 .basepack .bp-row .st { font-size: 14px; padding: 2px 9px; border-radius: 10px;
   border: 1px solid transparent; white-space: nowrap; }
@@ -648,7 +652,8 @@ details.explain li { margin-bottom: 2px; }
 .basepack .bp-row .st.none { color: #6b7c90; background: none; border-color: #2a3520; }
 /* 已就绪 + 一个「更新目录」按钮（官方上新后点它只刷新列表，不下载剧情）。
    按钮沿用状态徽标的尺寸与圆角，只换成"可点"的配色，和「已就绪」并排不打架。 */
-.basepack .bp-act { display: inline-flex; align-items: center; gap: 8px; }
+.basepack .bp-act { display: inline-flex; align-items: center; gap: 8px;
+  align-self: center; }
 .basepack .bp-row .st.act { background: none; color: #9fc2e8;
   border-color: #35506b; cursor: pointer; font: inherit;
   font-size: 14px; padding: 2px 9px; border-radius: 10px; }
@@ -658,6 +663,14 @@ details.explain li { margin-bottom: 2px; }
 .basepack .linky { background: none; border: none; padding: 0 2px; cursor: pointer;
   color: #7c8fa5; font-size: 14px; text-decoration: underline dotted; }
 .basepack .linky:hover { color: #9fe0ff; }
+
+/* 中等宽度（>860，但不到约 1180）时，名称列是 max-content，说明列会被
+   挤成一条十几字的竖线。这里把名称列切成「按内容、最多 42%」：短标题
+   仍和说明同一行，长标题（公共素材）在名称列内折行，说明列留出宽度。 */
+@media (max-width: 1180px) {
+  .basepack .bp-row { grid-template-columns: fit-content(42%) minmax(0, 1fr) auto; }
+  .basepack .bp-row .nm { white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* 排序 / 状态 / 稀有度筛选条：由 storylist.css 的 .sl-bar 提供，
    ②③⑤ 三页同一份（以前这里和播放器各写一套，控件位置与口径都会走样）。 */

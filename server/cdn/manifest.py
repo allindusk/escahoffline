@@ -8,6 +8,10 @@
    hash 变了就说明这个包的内容更新了。
 3. ``Manifest1Ex`` 是新资产、``Manifest2Ex`` 是旧资产（含分层立绘），两者
    都还在 CDN 上，缺任何一个都会漏资源。
+4. **"有没有更新"不用整份下载**：官方 CDN 支持 ``If-Modified-Since``
+   条件请求，清单没变时回 304、正文零字节（实测）。所以把上次的
+   ``Last-Modified`` 记进 ``userdata/cdn/state/manifest_stamp.json``，
+   下次先做一次条件请求就够了 —— 别退回"每次点更新都重下 5 MB"。
 """
 
 from __future__ import annotations
@@ -20,12 +24,17 @@ import time
 import zlib
 
 from . import aes
-from .config import AES_IV, AES_KEY, MANIFEST_DIR, MANIFEST_NAMES, ROOT
-from .net import head, http_get
+from .config import (AES_IV, AES_KEY, MANIFEST_DIR, MANIFEST_NAMES, ROOT,
+                     STATE_DIR)
+from .net import head, http_get, http_get_cond
 
 # 旧脚本读取的清单位置（保持兼容，refresh 后会同步更新这里）
 LEGACY_NAME = "%s.json"
 PREV_NAME = "%s.prev.json"
+
+#: 上次成功刷新时记下的 CDN 指纹（``Last-Modified`` 等）。
+#: 有了它，"有没有更新"只需要一个**不下载正文**的条件请求。
+STAMP_NAME = "manifest_stamp.json"
 
 
 def _raw_path(name: str) -> str:
@@ -38,13 +47,44 @@ def _json_path(name: str) -> str:
     return os.path.join(MANIFEST_DIR, name + ".json")
 
 
-def download_raw(name: str) -> tuple[str, bytes]:
-    """下载清单密文（Base64 文本）。返回 ``(HTTP Last-Modified, 原始字节)``。"""
+def _manifest_url(name: str) -> str:
+    """清单名 -> CDN URL（基础地址每次现取，用户改下载源立刻生效）。"""
     from . import config
     base = config.cdn_base()
     if not base:
         raise RuntimeError("还没有配置资源源地址（见「设置 → 下载源」）")
-    url = base + name
+    return base + name
+
+
+def _stamp_path() -> str:
+    os.makedirs(STATE_DIR, exist_ok=True)
+    return os.path.join(STATE_DIR, STAMP_NAME)
+
+
+def read_stamp() -> dict:
+    """上次成功刷新时记下的 CDN 指纹：``{name: {lm, size, bundles, at}}``。
+
+    没有（从没成功下过）就返回空 dict —— 那种情况下照旧全量下载。
+    """
+    try:
+        with open(_stamp_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_stamp(stamp: dict) -> None:
+    try:
+        with open(_stamp_path(), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(stamp, f, ensure_ascii=False, indent=1)
+    except OSError:
+        pass
+
+
+def download_raw(name: str) -> tuple[str, bytes]:
+    """下载清单密文（Base64 文本）。返回 ``(HTTP Last-Modified, 原始字节)``。"""
+    url = _manifest_url(name)
     info = head(url)
     blob = http_get(url, timeout=120)
     with open(_raw_path(name), "wb") as f:
@@ -109,18 +149,46 @@ def has_manifest() -> bool:
     return False
 
 
-def refresh(names=MANIFEST_NAMES, install: bool = True) -> dict:
+def refresh(names=MANIFEST_NAMES, install: bool = True,
+            force: bool = False) -> dict:
     """重新拉取清单、解密、落盘（旧文件备份成 ``.prev.json`` 供 diff）。
 
     ``install`` 参数保留只为兼容旧调用；现在一律写到 ``MANIFEST_DIR``，
     不再往项目根写文件（那里是要提交进仓库的干净目录）。
 
-    注意耗时：清单约 5 MB，AES-256-CBC 用纯标准库实现要 **30–60 秒**（CPU 单核）。
+    **不重复下载**：上次刷新成功后会把 CDN 的 ``Last-Modified`` 记进
+    ``userdata/cdn/state/manifest_stamp.json``，这次先拿它做**条件请求**。
+    服务器回 304 就说明清单没变 —— 正文零字节、不解密，直接沿用本地那份
+    （清单约 3.6 MB，以前每次点「更新剧情目录」都要白下一次）。
+    ``force=True`` 跳过这道判断，无条件重新下载。
+
+    注意耗时：清单约 5 MB，AES-256-CBC 若退回纯标准库实现要 **30–60 秒**
+    （``cryptography`` 可用时只要几十毫秒，见 :func:`aes.backend`）。
     这是"检查资源列表更新"要等一会儿的原因，不是卡死。
+
+    返回 ``{name: {bundles, last_modified, unchanged}}``。
     """
     out = {}
+    stamp = read_stamp()
     for name in names:
-        lm, raw = download_raw(name)
+        prev = stamp.get(name) or {}
+        since = "" if force else (prev.get("lm") or "")
+        url = _manifest_url(name)
+        status, headers, raw = http_get_cond(url, since=since, timeout=120)
+        # 304 只在"本地那份确实还在"时才能沿用：用户手工清过 userdata/cdn 的
+        # 场景下 304 没有正文可解，"跳过下载"会让目录变成空的 —— 补一次全量。
+        if status == 304 and not os.path.exists(_json_path(name)):
+            status, headers, raw = http_get_cond(url, since="", timeout=120)
+        lm = headers.get("Last-Modified", "") or prev.get("lm", "")
+        if status == 304:
+            stamp[name] = dict(prev, at=int(time.time()))
+            out[name] = {"bundles": int(prev.get("bundles") or 0),
+                         "last_modified": lm, "unchanged": True}
+            _log("%s: 没有更新（Last-Modified=%s 未变），不重新下载"
+                 % (name, lm or "-"))
+            continue
+        with open(_raw_path(name), "wb") as f:
+            f.write(raw)
         try:
             obj = decode(raw)
         finally:
@@ -132,24 +200,33 @@ def refresh(names=MANIFEST_NAMES, install: bool = True) -> dict:
             except OSError:
                 pass
         cur = _json_path(name)
-        prev = os.path.join(MANIFEST_DIR, PREV_NAME % name)
+        prev_json = os.path.join(MANIFEST_DIR, PREV_NAME % name)
         if os.path.exists(cur):
             try:
-                os.replace(cur, prev)        # 旧版本留作 diff 基线
+                os.replace(cur, prev_json)   # 旧版本留作 diff 基线
             except OSError:
                 pass
         with open(cur, "w", encoding="utf-8", newline="\n") as f:
             json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
-        out[name] = {"bundles": len(obj.get("data", [])), "last_modified": lm}
+        bundles = len(obj.get("data", []))
+        stamp[name] = {"lm": lm, "size": len(raw), "bundles": bundles,
+                       "at": int(time.time())}
+        out[name] = {"bundles": bundles, "last_modified": lm,
+                     "unchanged": False}
         # 只进日志：这条以前直接 print 到启动窗口（还会因为并发刷新出现两次），
         # 用户看到"Manifest1Ex 17240 个包"完全不知道是什么，只会怀疑程序出错。
-        try:
-            from .. import log as applog
-            applog.info("%s: %d 个包  Last-Modified=%s"
-                        % (name, len(obj.get("data", [])), lm or "-"), tag="manifest")
-        except Exception:                                      # noqa: BLE001
-            pass
+        _log("%s: %d 个包  Last-Modified=%s" % (name, bundles, lm or "-"))
+    _write_stamp(stamp)
     return out
+
+
+def _log(msg: str) -> None:
+    """清单日志只写 app.log（与 :func:`net._log` 同一口径）。"""
+    try:
+        from .. import log as applog
+        applog.info(msg, tag="manifest")
+    except Exception:                                          # noqa: BLE001
+        pass
 
 
 def diff_snapshots(names=MANIFEST_NAMES) -> dict:

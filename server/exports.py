@@ -21,7 +21,7 @@ import threading
 import time
 import zipfile
 
-from . import media, paths
+from . import media, paths, proc
 
 TRANS_DIR = os.path.join(paths.WEB, "assets", "i18n", "zh-Hans")
 
@@ -587,12 +587,13 @@ def save_video(blob_path: str, name: str = "", convert_mp4: bool = False) -> dic
         ff = shutil.which("ffmpeg")
         if ff:
             mp4 = os.path.splitext(dst)[0] + ".mp4"
-            import subprocess
             try:
-                subprocess.run([ff, "-y", "-i", dst, "-c:v", "libx264",
-                                "-preset", "veryfast", "-crf", "20",
-                                "-c:a", "aac", "-b:a", "160k", mp4],
-                               capture_output=True, timeout=3600, check=False)
+                # proc.run：加 CREATE_NO_WINDOW。裸 subprocess.run 在"没有控制台"
+                # 的进程里会为 ffmpeg 新建一个黑窗（与更新器闪窗同一类问题）。
+                proc.run([ff, "-y", "-i", dst, "-c:v", "libx264",
+                          "-preset", "veryfast", "-crf", "20",
+                          "-c:a", "aac", "-b:a", "160k", mp4],
+                         capture_output=True, timeout=3600, check=False)
                 if os.path.exists(mp4):
                     info["mp4"] = mp4
             except Exception:                                # noqa: BLE001

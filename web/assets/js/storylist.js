@@ -433,10 +433,14 @@ window.SL = (() => {
         + (i.adv && i.parts ? '\n' + i.parts + ' 段 · ' + i.lines + ' 句' : '')
         + (extra.length ? '\n' + extra.join(' · ') : '')
         + (cfg.rowTitle ? '\n' + cfg.rowTitle(key) : '');
+      /* 整行详情走 data-tip，不写 title：行内还有「卸载 / 补齐」这些自带
+         title 的按钮，子按钮的 title 被 tip.js 摘掉后，浏览器会退回到
+         父行 title 再弹一个白底原生气泡 —— 「一白一黑两个浮窗」
+         （2026-12 用户反馈）。data-tip 只有自绘气泡，没有原生行为。 */
       return '<label class="sl-row' + (on ? ' on' : '') + (dis ? ' dis' : '')
         + (showBnr ? ' bnr' : '') + (acts.length > 1 ? ' acts2' : '')
         + '" data-key="' + esc(key) + '"'
-        + ' title="' + esc(title) + '">'
+        + ' data-tip="' + esc(title) + '">'
         + '<input type="checkbox" class="sl-chk" data-key="' + esc(key) + '"'
         + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>'
         + (showBnr

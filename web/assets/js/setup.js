@@ -891,6 +891,7 @@
 
   const UNIT_BADGE = {
     ready: ['ok', '已安装'],
+    'voice-missing': ['must', '缺剧情语音'],
     'soft-missing': ['must', '缺语音'],
     partial: ['no', '不完整'],
     missing: ['no', '未安装'],
@@ -1248,10 +1249,8 @@
       return;
     }
 
-    // 装好 / 补齐之后把"已经没问题"的从勾选里剔掉：否则「开始安装」一直是灰的，
-    // 看着像卡住了（而 selSummary 又不认它们，用户只能手动取消勾选）
-    ST.sel.forEach(function (k) { if (stateOf(k) === 'ready') ST.sel.delete(k); });
-
+    /* 已就绪的勾选不再自动剔掉：现在「卸载 / 卸载语音」也走同一套勾选，
+       装好后保留勾选才能直接点卸载；「开始安装」会按 selSummary 自动变灰。 */
     ensurePackList().refresh();
     updateSelBar();
   }
@@ -1319,15 +1318,12 @@
       },
       groupCollapsible: true,
       groupDefaultOpen: true,
-      /* 不可勾选 = 已经"装到不能再装"两类：
-         · ready        齐全（剧本+语音都在）
-         · soft-missing 官方源本身就没有这语音包，重跑也补不出来（后端会直接跳过）
-         这两类点「开始安装」都是白跑，所以直接禁勾。
-         只有 partial（解包中断）能勾 —— 重新下载并解包即可修复。 */
-      disabled: k => (stateOf(k) === 'ready' || stateOf(k) === 'soft-missing')
-        && !hasExtraMissing(k),
+      /* 勾选同时用于安装 / 卸载 / 卸载语音，所以不再禁勾已安装的：
+         已就绪的勾上后「开始安装」会自动变灰，只留卸载按钮可用。 */
+      disabled: () => false,
       badge: k => {
         const st = stateOf(k);
+        if (st === 'voice-missing') return { cls: 'must', text: '缺剧情语音' };
         if (st === 'soft-missing') return { cls: 'must', text: softMissingLabel(k) };
         // 剧情与立绘都齐、只差音声：单独说清（SD 判据已注释）
         if (st === 'ready' && hasExtraMissing(k)) {
@@ -1338,6 +1334,10 @@
       },
       rowTitle: k => {
         const st = stateOf(k);
+        if (st === 'voice-missing') {
+          return '剧本与立绘已装好；剧情语音已卸载，播放时没有角色台词声音。'
+            + '勾上后点「开始安装」可重新下载语音。';
+        }
         if (st === 'soft-missing') {
           return '剧本与立绘已装好、能正常播放，但' + softMissingLabel(k)
             + '—— 已是最完整状态，无法补齐';
@@ -1352,33 +1352,20 @@
         return '';
       },
       actions: k => {
+        // 卸载统一走下方「勾选 + 卸载」按钮，行内不再挂卸载按钮。
+        // 只给「不完整（解包中断）」留一个补齐入口。
         const st = stateOf(k);
-        if (st === 'missing') return [];
-        const out = [{ act: 'rm', label: '卸载', cls: 'rm', title: '删除已解包的资源，释放空间' }];
-        // 只给「不完整（解包中断）」补齐：重新下载并解包即可修复。
-        // 「软缺（缺语音）」是官方源里压根没有这语音包，重跑也补不出来，
-        // 后端会直接跳过 —— 这里不再挂补齐按钮，免得看着像"还没装完"。
         if (st === 'partial') {
-          out.unshift({ act: 'fill', label: '补齐', cls: 'ok',
-            title: '只重新下载缺的包并重新解包，不用整个重装' });
+          return [{ act: 'fill', label: '补齐', cls: 'ok',
+            title: '只重新下载缺的包并重新解包，不用整个重装' }];
         }
-        // 全身立绘不单独设按钮：和「缺音声」一样，勾上这一行点「开始安装」
-        // 就只补缺的那几样（见 selSummary 的 fill 判定 / 行内「缺全身立绘」标签）。
-        return out;
+        return [];
       },
       onAction: async (k, act) => {
         // 补齐：和「开始安装」走同一个任务，只是这一部、只补缺的
         if (act === 'fill') {
           runInstall([k], '正在补齐「' + unitName(k) + '」缺的部分…');
-          return;
         }
-        if (act !== 'rm') return;
-        if (!(await Dlg.confirm('卸载「' + unitName(k) + '」？\n\n'
-          + '会删除：剧本、语音、头像、该角色独占的立绘（通常几十 MB）。\n'
-          + '背景 / CG 可能被别的剧情共用，会保留。\n\n'
-          + '资源包缓存会保留 —— 以后重装不用重新下载。',
-          { danger: true, ok: '卸载' }))) return;
-        startJob('uninstall', { units: [k] }, '正在卸载…');
       },
       onChange: () => updateSelBar(),
     });
@@ -1396,7 +1383,9 @@
       const st = stateOf(k);
       if (st === 'missing') fresh.push(k);
       else if (st === 'partial') fill.push(k);
-      // 剧情齐了、只差音声：算「补齐」（后端 install_unit 会把缺的补上，
+      // 剧情语音被「卸载语音」删了：勾上点安装只补语音
+      else if (st === 'voice-missing') fill.push(k);
+      // 剧情齐了、只差音声 / 全身立绘：算「补齐」（后端 install_unit 会把缺的补上，
       // 已有的包全部跳过）
       else if ((st === 'ready' || st === 'soft-missing')
                && hasExtraMissing(k)) fill.push(k);
@@ -1419,19 +1408,27 @@
         FACT.unitsSize(s.fresh) + '</b>（按每部 ' + FACT.t('unitEst') + ' 估算）';
     } else if (s.fill) {
       bar.innerHTML = '将补齐 <b>' + s.fill +
-        '</b> 部剧情缺的附加素材（音声 / 全身立绘，只下缺的包）';
+        '</b> 部剧情缺的部分（剧情语音 / 音声 / 全身立绘，只下缺的包）';
     } else {
       bar.innerHTML = ST.sel.size
-        ? '选中的都装好了（要重装先卸载）'
+        ? '选中的都装好了'
         : '未选择';
     }
     const btn = $('#btnInstall');
     if (btn) btn.disabled = !s.todo;
+    const sel = Array.from(ST.sel);
+    const installed = sel.filter(k => stateOf(k) !== 'missing');
+    const voiced = sel.filter(k => stateOf(k) === 'ready');
+    const bu = $('#btnUninstall');
+    if (bu) bu.disabled = !installed.length;
+    const bv = $('#btnUninstallVoice');
+    if (bv) bv.disabled = !voiced.length;
   }
 
   if ($('#pickAll')) {
     $('#pickAll').onclick = () => {
-      // 只勾"当前分类 + 当前筛选"里还没装的那些（全选不会越界到别的分类）
+      // 当前分类 + 当前筛选全选（装没装的都选）：
+      // 装好的用于「卸载 / 卸载语音」，没装的用于「开始安装」。
       ensurePackList().selectAll();
       updateSelBar();
     };
@@ -1501,7 +1498,7 @@
     const what = [];
     if (s.fresh) what.push('安装 ' + s.fresh + ' 部（约 ' + FACT.unitsSize(s.fresh) + '）');
     if (s.fill) what.push('补齐 ' + s.fill +
-      ' 部（解包中断或缺附加素材，只下缺的包重新解包）');
+      ' 部（缺剧情语音 / 音声 / 全身立绘，只下缺的包）');
     if (!(await Dlg.confirm('即将' + what.join(' + ') + '。\n\n' +
       '· 每部角色剧情约 ' + FACT.t('unitEach') + '（语音 + 背景 + 立绘 + CG）\n' +
       '· 下载速度：同时下 ' + threads + ' 个\n' +
@@ -1509,6 +1506,41 @@
       '· 已经下过的文件会跳过，重复点不会重新下载\n\n开始？',
       { anchor: $('#btnInstall'), ok: '开始安装' }))) return;
     runInstall(s.keys, '已开始安装，进度见底部');
+  };
+
+  /* 卸载 / 卸载语音：和安装共用同一套勾选，不再在列表行内挂按钮。
+     只处理选中的、确实装了的单元；没装的跳过。 */
+  const btnUninstall = $('#btnUninstall');
+  if (btnUninstall) btnUninstall.onclick = async () => {
+    const keys = Array.from(ST.sel).filter(k => stateOf(k) !== 'missing');
+    if (!keys.length) return;
+    if (!(await Dlg.confirm('卸载 ' + keys.length + ' 部剧情？\n\n'
+      + '会删除：剧本、剧情语音、头像、该角色独占的立绘（通常几十 MB）。\n'
+      + '背景 / CG 可能被别的剧情共用，会保留。\n\n'
+      + '资源包缓存会保留 —— 以后重装不用重新下载。',
+      { anchor: btnUninstall, danger: true, ok: '卸载' }))) return;
+    if (await startJob('uninstall', { units: keys }, '正在卸载…')) {
+      ST.sel.clear();                 // 卸载后这些行会变「未安装」，别再算进下次安装
+      if (packList) packList.refresh();
+      updateSelBar();
+    }
+  };
+
+  const btnUninstallVoice = $('#btnUninstallVoice');
+  if (btnUninstallVoice) btnUninstallVoice.onclick = async () => {
+    const keys = Array.from(ST.sel).filter(k => stateOf(k) === 'ready');
+    if (!keys.length) return;
+    if (!(await Dlg.confirm('卸载 ' + keys.length + ' 部剧情的语音？\n\n'
+      + '会删除角色剧情的对白语音（每部通常几百 MB）。\n'
+      + '剧情照样播放，只是不再播放角色台词；原声集里的角色音声会保留。\n\n'
+      + '以后想恢复：勾上这些剧情点「开始安装」即可'
+      + '（资源包缓存还在，不用重新下载）。',
+      { anchor: btnUninstallVoice, danger: true, ok: '卸载语音' }))) return;
+    if (await startJob('uninstall/voice', { units: keys }, '正在卸载语音…')) {
+      ST.sel.clear();                 // 卸载后这些行会变「缺剧情语音」
+      if (packList) packList.refresh();
+      updateSelBar();
+    }
   };
 
   // ---------------------------------------------------------------- 任务
@@ -1852,6 +1884,20 @@
           const tip = $('#wikiProxyTip');
           if (tip) tip.style.display = 'block';
         }
+      }
+    }
+    // 「更新剧情目录」收尾：告诉用户这次到底下没下载。
+    // 后端会先带上次的 Last-Modified 发条件请求，服务器回 304 就一个字节都不下，
+    // 那就不该让页面写着"已更新"（用户会以为白等了）。
+    const catJob = (list || []).find(j => j.kind === 'manifest' && j.state === 'done'
+      && j.detail && typeof j.detail.manifestChanged === 'boolean');
+    if (catJob && ST._catShown !== catJob.id) {
+      ST._catShown = catJob.id;
+      const mb = $('#manResult');
+      if (mb) {
+        mb.textContent = catJob.detail.manifestChanged
+          ? '资源清单已刷新（下载了新版本）'
+          : '官方清单没有变化，这次没有下载';
       }
     }
     // 从 GitHub / Wiki 更新角色信息：只有用户点按钮才会跑，不做后台自动请求。
@@ -3726,8 +3772,9 @@
         + '进度会继续往前走，<b>不是卡住了</b>。关掉网页也没关系，下次打开还能接着来。'
         + '<br>挡着页面时可以点右边「收起进度」，只留右下角一个小提示，随时再点开。' },
     { el: '#packList', title: '④ 不想看了可以卸载',
-      text: '装好的剧情右边有「卸载」，只删它自己的东西。'
-        + '<b>大家共用的背景和音乐会留着</b>，别的剧情照常能看。' },
+      text: '勾上不想看的剧情，点列表下方的「卸载」。只删它自己的东西，'
+        + '<b>大家共用的背景和音乐会留着</b>。'
+        + '只想腾语音空间就点「卸载语音」——剧情照样能看，只是没有对白声音。' },
     { el: '#side', title: '⑤ 左边还有别的功能',
       text: '<b>提高CG画质</b>：把图放大变清楚，动手前可以先点「查看效果」对比一眼；'
         + '<b>导出</b>：把剧情录成视频、把图片打包下载；'
