@@ -1710,11 +1710,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                               holds=_installed_char_units())
             return self._json({"job": job.snapshot()})
         if path == "/api/final-notice/ack":
-            # 用户点了「已知悉」：删掉标记，之后不再弹（服务端记录跨浏览器/设备生效）
+            # 用户点了「已知悉」：删标记 + 在 state.json 里记一笔，之后不再弹
+            # （服务端记录跨浏览器/设备生效；只删文件不够 —— 标记是启动时按需现写的，
+            #  不记住"点过了"下次启动会再写一份，等于每次开都弹）
             try:
                 os.remove(paths.FINAL_NOTICE_FILE)
             except OSError:
                 pass
+            paths.mark_final_notice_acked(paths.app_version())
             return self._json({"ok": True})
         if path == "/api/stand/repair/prompt/dismiss":
             b = self._body()

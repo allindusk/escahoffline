@@ -168,8 +168,30 @@ def note_run_version() -> dict | None:
 STAND_COMPOSE_VER_FILE = os.path.join(USERDATA, "_archive", "stand_compose_ver.txt")
 #: 「升级后要不要体检立绘」的一次性标记，见 server/__main__.py
 STAND_PROMPT_FILE = os.path.join(USERDATA, "_archive", "stand_repair_prompt.json")
-#: 「v1.2.7 最终版本通知」的一次性标记：升级时写入，用户点「已知悉」后删除
+#: 「v1.2.7 最终版本通知」的一次性标记：最终版本启动时写入（升级 / 全新安装都写），
+#: 用户点「已知悉」后删除，见 server/__main__.py
 FINAL_NOTICE_FILE = os.path.join(USERDATA, "_archive", "final_notice.json")
+#: 「已知悉」记在 state.json 的键：光删标记文件不够 —— 标记是按启动现写的，
+#: 不记住"点过了"就会每次启动都再弹一次（和立绘提示同一个坑）。
+FINAL_NOTICE_ACK_KEY = "finalNoticeAck"
+
+
+def final_notice_acked() -> bool:
+    """用户是否已经点过「已知悉」。"""
+    try:
+        return bool(str(load_state().get(FINAL_NOTICE_ACK_KEY) or "").strip())
+    except Exception:                                      # noqa: BLE001
+        return False
+
+
+def mark_final_notice_acked(version: str = "") -> None:
+    """记住「已知悉」，之后不再弹（服务端记录 → 跨浏览器、跨标签页都生效）。"""
+    try:
+        st = load_state()
+        st[FINAL_NOTICE_ACK_KEY] = version or "1"
+        save_state(st)
+    except OSError:
+        pass
 
 
 def _gen_ver() -> int | None:

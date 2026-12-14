@@ -14,7 +14,7 @@ import threading
 import time
 import webbrowser
 
-from . import api, paths
+from . import api, paths, updater
 
 
 def _port_free(port: int, host: str) -> bool:
@@ -37,6 +37,32 @@ _lan_ip = api._lan_ip
 def _portable() -> bool:
     """是不是便携版（目录里带 python\\python.exe）。"""
     return os.path.exists(os.path.join(paths.ROOT, "python", "python.exe"))
+
+
+def _note_final_notice(prev: dict | None = None) -> bool:
+    """最终版本（v1.2.7）：登记一次性「停止更新」通知；返回这次是否新写入。
+
+    **升级上来的和全新安装的都要弹**（用户 2026-12-14 要求）。原来只认
+    ``note_run_version()`` 给出的"从旧版升级"，于是新下载便携包的人永远看不到
+    这条说明 —— 便携包里已经是最终版本，压根没有旧版本记录。
+
+    点过「已知悉」的记在 state.json（``paths.final_notice_acked()``），
+    标记文件删了也不再重写，避免每次启动都弹。
+    """
+    if not updater.is_final_version():
+        return False
+    if paths.final_notice_acked():
+        return False
+    if os.path.exists(paths.FINAL_NOTICE_FILE):
+        return False
+    try:
+        paths.save_json(paths.FINAL_NOTICE_FILE,
+                        {"from": (prev or {}).get("from", ""),
+                         "to": paths.app_version(),
+                         "at": time.strftime("%Y-%m-%d %H:%M:%S")})
+        return True
+    except OSError:
+        return False
 
 
 #: 种子里的这几个文件要**跟着版本覆盖**（其余只在缺失时补，别动用户文件）。
@@ -238,17 +264,10 @@ def main(argv=None) -> int:
     # 合成的产物，更新器不碰它，用户不点这个修复就永远不会好。新装用户（没有旧版
     # 记录）不打扰；已经修过的也不再问（旧写法只看「版本号变了」就弹，于是
     # 1.1.6 -> 1.1.7 这种合成逻辑没动过的升级也会白问一次，2026-11-18 反馈）。
+    _up = None
     try:
         _up = paths.note_run_version()
         if _up:
-            # v1.2.7 是最后一个版本：从旧版本升级上来的用户，首次打开页面时弹一次
-            # 停止更新说明（点「已知悉」才关闭）；全新安装没有旧版本记录，不打扰。
-            if _up.get("to") == "1.2.7":
-                paths.save_json(paths.FINAL_NOTICE_FILE,
-                                {"from": _up["from"], "to": _up["to"],
-                                 "at": time.strftime("%Y-%m-%d %H:%M:%S")})
-                applog.log(f"版本升级 {_up['from']} -> {_up['to']}："
-                           "已登记最终版本一次性通知", "boot")
             if paths.stand_repair_needed():
                 paths.save_json(paths.STAND_PROMPT_FILE,
                                 {"from": _up["from"], "to": _up["to"],
@@ -263,6 +282,18 @@ def main(argv=None) -> int:
                     pass
                 applog.log(f"版本升级 {_up['from']} -> {_up['to']}："
                            "立绘已是当前合成逻辑，不提示", "boot")
+    except Exception:                                          # noqa: BLE001
+        pass
+
+    # v1.2.7 是最后一个版本：升级上来的、以及全新安装的用户，首次打开页面都弹一次
+    # 停止更新说明（点「已知悉」才关闭）。全新安装也要弹是 2026-12-14 的要求 ——
+    # 便携包里本来就是最终版本，按旧逻辑"只认升级"的话下载新包的人永远看不到。
+    try:
+        if _note_final_notice(_up):
+            applog.log("最终版本 %s：已登记停止更新通知（%s）"
+                       % (paths.app_version(),
+                          ("由 %s 升级" % _up["from"]) if _up else "全新安装"),
+                       "boot")
     except Exception:                                          # noqa: BLE001
         pass
 
