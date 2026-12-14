@@ -961,7 +961,12 @@ def import_trans(unit: str, text: str, mode: str = "merge") -> dict:
         if b.get("kind") == "spk":
             # 发言人块：裸行和 zh: 行都算译名（AI 写不写前缀都认）
             nm = b["spk"]
-            zh_spk = "\n".join(t for k, t in b["raw"] if k in ("", "zh")).strip()
+            # 译名必须是单行。同一 spk 块里若出现多行（AI 把相邻两个 spk 块并成一个输出、
+            # 或中间漏了 ### spk: 头），旧逻辑用 "\n" 把多行拼起来，名条上就会显示
+            # 「名字A 名字B」两个话者名。这里只取第一条非空行，避免两个名字合在一起。
+            zh_lines = [t.strip() for k, t in b["raw"]
+                        if k in ("", "zh") and t.strip()]
+            zh_spk = zh_lines[0] if zh_lines else ""
             if nm and zh_spk and spk_cur.get(nm) != zh_spk:
                 if nm in spk_cur:
                     spk_upd += 1

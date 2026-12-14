@@ -281,7 +281,11 @@ window.I18N = (() => {
   function speaker(name) {
     if (!name) return '';
     if (lang === SOURCE) return name;
-    return spk.get(name) || name;
+    const v = spk.get(name);
+    if (!v) return name;
+    /* 发言人译名只该是一行。旧数据/异常导出的值里若带了换行（多个名字被拼在
+       一格），名条会把它们挤成「名字A 名字B」；这里只取第一行兜底。 */
+    return String(v).split(/\r?\n/)[0].trim() || name;
   }
 
   /* ---------- 语言切换 ---------- */

@@ -3473,10 +3473,38 @@
   const btnWikiRetry = $('#btnWikiRetry');
   if (btnWikiRetry) btnWikiRetry.onclick = () => wikiSync();
 
+  /** v1.2.7 最终版本：隐藏更新检查入口，避免用户点了只遇到网络错误。
+   *  后端也做了同样判断（/api/update/check 直接返回 final，不联网）。 */
+  function isFinalVersion() {
+    const st = ST.state || {};
+    return st.finalVersion === true || String(st.version || '') >= '1.2.7';
+  }
+  function applyFinalUpdateUI() {
+    const fin = isFinalVersion();
+    const note = $('#updFinalNote'), intro = $('#updIntro');
+    const autoRow = $('#updAutoRow'), btnRow = $('#updBtnRow'), det = $('#updDetails');
+    if (note) note.style.display = fin ? '' : 'none';
+    if (intro) intro.style.display = fin ? 'none' : '';
+    if (autoRow) autoRow.style.display = fin ? 'none' : '';
+    if (btnRow) btnRow.style.display = fin ? 'none' : '';
+    if (det) det.style.display = fin ? 'none' : '';
+    if (fin) {
+      const box = $('#updNotes');
+      if (box) { box.innerHTML = ''; box.style.display = 'none'; }
+    }
+    return fin;
+  }
+
   $('#btnCheckUpdate').onclick = async () => {
+    if (applyFinalUpdateUI()) return;        // 最终版本：不联网
     $('#updResult').textContent = '检查中…';
     try {
       const d = await api('update/check');
+      if (d.final) {
+        $('#updResult').textContent =
+          `v${esc(d.current)} 为最终版本，已停止更新`;
+        return;
+      }
       if (d.error) { $('#updResult').textContent = '⚠ ' + d.error; return; }
       ST.updUrl = d.url || '';
       const ready = d.staged || '';
@@ -3513,6 +3541,7 @@
     }
   };
   $('#btnApplyUpdate').onclick = async () => {
+    if (applyFinalUpdateUI()) return;        // 最终版本：不联网
     if (!(await Dlg.confirm('会先下载新版本，然后程序自动重启一次。\n\n' +
       '你的素材、译文、设置都不会丢。\n\n' +
       '如果还开着别的窗口或标签页，请在更新完成后把它们关掉 —— '
@@ -3563,14 +3592,17 @@
     // 每次启动检查更新：默认勾选（后端 DEFAULTS.autoCheckUpdate 也是 True）
     const ac = $('#setAutoCheck');
     if (ac && !ac.dataset.touched) ac.checked = cfg.autoCheckUpdate !== false;
+    applyFinalUpdateUI();
     renderUpdateCheck();
   }
 
   /** 把"启动时那一次自动检查"的结果回显到更新页（只显示一次，别覆盖用户手点的结果） */
   function renderUpdateCheck() {
+    if (isFinalVersion()) return;
     const box = $('#updResult');
     if (!box || ST.updShown) return;
     const uc = (ST.state && ST.state.updateCheck) || {};
+    if (uc.final) return;
     if (!uc.done || uc.staged) return;      // 已下好的走顶部"重启即生效"的提示条
     ST.updShown = true;
     if (uc.hasUpdate && uc.latest) {

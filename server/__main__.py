@@ -241,6 +241,14 @@ def main(argv=None) -> int:
     try:
         _up = paths.note_run_version()
         if _up:
+            # v1.2.7 是最后一个版本：从旧版本升级上来的用户，首次打开页面时弹一次
+            # 停止更新说明（点「已知悉」才关闭）；全新安装没有旧版本记录，不打扰。
+            if _up.get("to") == "1.2.7":
+                paths.save_json(paths.FINAL_NOTICE_FILE,
+                                {"from": _up["from"], "to": _up["to"],
+                                 "at": time.strftime("%Y-%m-%d %H:%M:%S")})
+                applog.log(f"版本升级 {_up['from']} -> {_up['to']}："
+                           "已登记最终版本一次性通知", "boot")
             if paths.stand_repair_needed():
                 paths.save_json(paths.STAND_PROMPT_FILE,
                                 {"from": _up["from"], "to": _up["to"],

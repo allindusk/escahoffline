@@ -140,7 +140,7 @@ body.hc-on{padding-top:44px}
      已经有"下好了等重启"的提示时不再插一条，避免两条横条打架。
      `uc` 就是 /api/state 或 /api/update/wait 里的 updateCheck 对象。 */
   function showUpdateBanner(uc) {
-    if (!uc || !uc.done || !uc.hasUpdate || !uc.latest) return;
+    if (!uc || uc.final || !uc.done || !uc.hasUpdate || !uc.latest) return;
     if (uc.staged || updating || uc.latest === knownCheck) return;
     knownCheck = uc.latest;
     show('发现新版本 <b>v' + esc(uc.latest) + '</b>（当前 v'

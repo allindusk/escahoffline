@@ -1495,6 +1495,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._json({"missing": miss, "ready": not miss})
         if path == "/api/cglist":
             return self._json(exports.cg_list())
+        if path == "/api/final-notice":
+            # v1.2.7 最终版本的一次性通知（标记由 server/__main__.py 在旧版本
+            # 升级上来时写入）。只读不删：用户没点「已知悉」下次打开还会看到。
+            try:
+                with open(paths.FINAL_NOTICE_FILE, encoding="utf-8") as f:
+                    d = json.load(f)
+                if not isinstance(d, dict):
+                    d = {}
+                return self._json({"need": True,
+                                   "from": d.get("from", ""),
+                                   "to": d.get("to", "")})
+            except (OSError, ValueError):
+                return self._json({"need": False})
         if path == "/api/stand/repair/prompt":
             # 「立绘还是旧合成逻辑做的」一次性提示（标记由 server/__main__.py 启动时写，
             # 只有升级 + 成品确实需要重做才会写）。
@@ -1696,6 +1709,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                               lambda j: media.convert_existing(j, q, kinds),
                               holds=_installed_char_units())
             return self._json({"job": job.snapshot()})
+        if path == "/api/final-notice/ack":
+            # 用户点了「已知悉」：删掉标记，之后不再弹（服务端记录跨浏览器/设备生效）
+            try:
+                os.remove(paths.FINAL_NOTICE_FILE)
+            except OSError:
+                pass
+            return self._json({"ok": True})
         if path == "/api/stand/repair/prompt/dismiss":
             b = self._body()
             # off=true = 用户点了「以后再说」→ 记进 state.json，以后升级都不再弹
@@ -2055,6 +2075,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 lambda j: exports.export_trans_batch(j, scope, units))
             return self._json({"job": job.snapshot()})
         if path == "/api/update/apply":
+            if updater.is_final_version():
+                return self._err("v%s 为最终版本，已停止更新"
+                                 % updater.FINAL_VERSION)
             b = self._body()
             url = b.get("url") or ""
             job = jobs.submit("update", "应用更新", lambda j: _do_update(j, url))
@@ -2204,6 +2227,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         cfg = paths.load_config()
         return {
             "version": paths.app_version(),
+            # 最终版本：前端据此隐藏程序更新按钮，避免用户点了只遇到网络错误
+            "finalVersion": updater.is_final_version(),
             "python": paths.python_ok()[1],
             "pillow": media.have_pillow(),
             "coverage": cdn_install.coverage(),
@@ -2580,6 +2605,8 @@ def serve(host: str = "127.0.0.1", port: int = 8000) -> int:
 
 
 def _do_update(job, url: str) -> dict:
+    if updater.is_final_version():
+        raise RuntimeError("v%s 为最终版本，已停止更新" % updater.FINAL_VERSION)
     job.log("检查更新…")
     # 已经后台下载好的直接用：省掉二次下载，也让"点一下就重启"真的只要一秒
     ready = updater.pending_version()

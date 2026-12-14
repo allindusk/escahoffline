@@ -168,6 +168,8 @@ def note_run_version() -> dict | None:
 STAND_COMPOSE_VER_FILE = os.path.join(USERDATA, "_archive", "stand_compose_ver.txt")
 #: 「升级后要不要体检立绘」的一次性标记，见 server/__main__.py
 STAND_PROMPT_FILE = os.path.join(USERDATA, "_archive", "stand_repair_prompt.json")
+#: 「v1.2.7 最终版本通知」的一次性标记：升级时写入，用户点「已知悉」后删除
+FINAL_NOTICE_FILE = os.path.join(USERDATA, "_archive", "final_notice.json")
 
 
 def _gen_ver() -> int | None:

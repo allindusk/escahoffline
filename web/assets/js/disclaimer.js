@@ -15,6 +15,9 @@
  */
 window.DISCLAIMER = (() => {
   const KEY = 'escah_disclaimer_v1';
+  // v1.2.7 最终版本一次性通知：服务端标记 + 本机记录各一道，
+  // 服务端标记保证跨浏览器只弹一次，localStorage 兜底接口失败/多标签页。
+  const FINAL_KEY = 'escah_final_notice_v127';
 
   const CSS = `
 #dlMask{position:fixed;inset:0;z-index:10000;background:rgba(4,7,12,.93);
@@ -65,6 +68,32 @@ window.DISCLAIMER = (() => {
   border-radius:8px;padding:5px 11px;cursor:pointer;
   box-shadow:0 4px 14px rgba(0,0,0,.45);transition:color .15s,border-color .15s}
 #dlFoot:hover{color:#9fc7e8;border-color:#2f5478}
+#fnMask{position:fixed;inset:0;z-index:10050;background:rgba(4,7,12,.93);
+  display:flex;align-items:center;justify-content:center;padding:20px}
+#fnMask .box{box-sizing:border-box;width:min(620px,96vw);max-height:88vh;overflow:auto;
+  background:#0d1622;border:1px solid #6b4f14;border-radius:16px;padding:26px 30px;
+  color:#dbe8f6;box-shadow:0 24px 80px #000;font-size:15.1px;line-height:1.85}
+#fnMask h3{margin:0 0 4px;font-size:21.3px;color:#ffd77a}
+#fnMask .sub{color:#7d92ab;font-size:14px;margin-bottom:16px}
+#fnMask ol{margin:0 0 16px;padding-left:22px}
+#fnMask li{margin-bottom:9px;color:#c7d9ec}
+#fnMask b{color:#fff}
+#fnMask .key{border-left:3px solid #c9505a;background:#241417;padding:10px 14px;
+  border-radius:8px;margin:0 0 16px;color:#ffc9cf}
+#fnMask .ft{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#fnMask button{border-radius:9px;padding:9px 18px;font-size:14.6px;cursor:pointer;
+  border:1px solid #2f5478;background:#16283c;color:#dff0ff}
+#fnMask button.primary{background:#2b6ea8;border-color:#4b96d4;font-weight:600}
+#fnMask button:hover{filter:brightness(1.15)}
+#fnMask button:disabled{opacity:.65;cursor:default}
+@media (max-width:860px){
+  #fnMask{padding:12px}
+  #fnMask .box{padding:18px 16px;border-radius:14px;font-size:14.6px;line-height:1.75}
+  #fnMask h3{font-size:19.6px}
+  #fnMask .ft{position:sticky;bottom:-18px;margin:0 -16px -18px;
+    padding:10px 16px 16px;background:#0d1622;
+    box-shadow:0 -10px 18px rgba(13,22,34,.9)}
+}
 `;
 
   function style() {
@@ -172,13 +201,111 @@ window.DISCLAIMER = (() => {
     }
   }
 
+  /* ---- v1.2.7 最终版本一次性通知 ----
+   * 只在「从旧版本升级上来」时由服务端标记触发（见 server/__main__.py），
+   * 新装用户不打扰。必须点「已知悉」才能关闭；同一个浏览器里外壳有两个
+   * iframe，只有前台那个负责弹，避免叠两层。 */
+  function fnSeen() {
+    try { return localStorage.getItem(FINAL_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function isBackgroundFrame() {
+    try {
+      if (window.parent === window) return false;
+      const pw = window.parent;
+      if (!pw.__SHELL__ || !pw.document || !pw.document.body) return false;
+      const cls = pw.document.body.classList;
+      const music = /(^|\/)music\.html(?:$|[?#])/.test(location.pathname);
+      if (music && cls.contains('show-page')) return true;
+      if (!music && cls.contains('show-music')) return true;
+    } catch (e) { /* 跨域 / 还没加载好，按前台处理 */ }
+    return false;
+  }
+
+  function showFinalNotice() {
+    style();
+    if (document.getElementById('fnMask')) return;
+    const m = document.createElement('div');
+    m.id = 'fnMask';
+    m.innerHTML = `
+<div class="box">
+  <h3>重要通知：本项目停止更新</h3>
+  <div class="sub">v1.2.7 为本项目的最后一个版本</div>
+
+  <div class="key">
+    由于本项目存在<b>版权风险</b>，作者决定停止更新，<b>v1.2.7 为最终版本</b>。
+  </div>
+
+  <ol>
+    <li><b>不影响正常使用</b>：停止更新后，现有功能仍可照常使用，已安装的剧情、素材、译文和设置都会保留。</li>
+    <li><b>新剧情需自行解决</b>：官方后续推出新剧情时，适配与安装可能无法再直接使用，需要自己想办法处理。</li>
+    <li><b>项目文件未加密</b>：本项目所有文件都没有加密，可以自由使用 AI 工具修改、二次开发。</li>
+  </ol>
+
+  <div class="ft">
+    <button class="primary" id="fnOk">已知悉</button>
+  </div>
+</div>`;
+    document.body.appendChild(m);
+    const btn = m.querySelector('#fnOk');
+    btn.onclick = () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '请稍候…';
+      try { localStorage.setItem(FINAL_KEY, '1'); } catch (e) { }
+      const done = () => { m.remove(); };
+      const go = () => {
+        try {
+          fetch('api/final-notice/ack', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}', cache: 'no-store',
+          }).then(done, done);
+        } catch (e) { done(); }
+      };
+      // 进度提示留一帧，避免点下去没反馈
+      setTimeout(go, 0);
+    };
+    // 同一浏览器另一个标签页点了「已知悉」：这边也关掉
+    const onStorage = ev => {
+      if (ev.key !== FINAL_KEY) return;
+      window.removeEventListener('storage', onStorage);
+      try { m.remove(); } catch (e) { }
+    };
+    window.addEventListener('storage', onStorage);
+  }
+
+  function maybeFinalNotice() {
+    if (!document.body) {
+      document.addEventListener('DOMContentLoaded', maybeFinalNotice, { once: true });
+      return;
+    }
+    if (isBackgroundFrame() || fnSeen()) return;
+    try { if (new URLSearchParams(location.search).has('nonotice')) return; } catch (e) { }
+    fetch('api/final-notice', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!d || !d.need) return;
+        if (fnSeen() || isBackgroundFrame()) return;
+        // 免责声明也在弹（极少见：清过本机存储的老用户）：等它点掉再弹，别叠两层
+        if (document.getElementById('dlMask')) return;
+        showFinalNotice();
+      })
+      .catch(() => { /* 静态打开 / 老服务没有这个接口：忽略 */ });
+  }
+
   function auto() {
     try {
       if (new URLSearchParams(location.search).has('nodisclaimer')) { footer(); return; }
     } catch (e) { }
     let seen = '';
     try { seen = localStorage.getItem(KEY) || ''; } catch (e) { }
-    if (!seen) show(true);
+    if (!seen) {
+      show(true);
+      document.addEventListener('disclaimer:accepted', maybeFinalNotice, { once: true });
+    } else {
+      maybeFinalNotice();
+    }
     footer();
   }
 

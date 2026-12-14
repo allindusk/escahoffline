@@ -122,6 +122,15 @@ def current_version() -> str:
     return paths.app_version()
 
 
+#: 本项目停止更新后的最后一个版本。到达或超过这个版本后，程序不再联网检查/
+#: 下载新版本（`/api/update/check` 立即返回最终版本信息，启动不再自动检查）。
+FINAL_VERSION = "1.2.7"
+
+
+def is_final_version() -> bool:
+    return _ver_tuple(current_version()) >= _ver_tuple(FINAL_VERSION)
+
+
 def _ver_tuple(v: str) -> tuple:
     out = []
     for part in str(v or "0").lstrip("vV").split("."):
@@ -169,7 +178,12 @@ def check(budget: float = 25.0) -> dict:
     """
     out = {"current": current_version(), "latest": "", "hasUpdate": False,
            "url": "", "notes": "", "via": "", "staged": "",
-           "published": "", "html": "", "error": ""}
+           "published": "", "html": "", "error": "", "final": False}
+    # 最终版本：不再联网检查 GitHub（避免用户点进来只看到超时/网络错误）。
+    # 仍返回 latest=当前版本，旧前端/自动化看到的是「已是最新版」而不是报错。
+    if is_final_version():
+        out.update({"final": True, "latest": out["current"]})
+        return out
     meta = app_meta()
     repo = meta.get("repo") or ""
     if not repo:
@@ -358,7 +372,7 @@ def _pick_assets(assets: list[dict]) -> tuple[str, str]:
 #: 启动自查的结果（只读给前端挂提示条；**不含任何下载动作**）
 _STARTUP: dict = {"enabled": False, "done": False, "at": 0.0, "current": "",
                   "latest": "", "hasUpdate": False, "staged": "", "via": "",
-                  "error": ""}
+                  "error": "", "final": False}
 _STARTUP_LOCK = threading.Lock()
 
 
@@ -381,6 +395,13 @@ def auto_check(delay: float = 3.0) -> bool:
     也就是说：开关打开时唯一被"自动发起"的请求就是这一次查询，
     其它任何对外请求仍然只发生在用户点按钮之后。
     """
+    if is_final_version():
+        with _STARTUP_LOCK:
+            _STARTUP.update({"enabled": False, "done": True, "at": time.time(),
+                             "current": current_version(), "latest": "",
+                             "hasUpdate": False, "staged": "", "via": "",
+                             "error": "", "final": True})
+        return False
     cfg = paths.load_config()
     if not cfg.get("autoCheckUpdate", True):
         return False
@@ -406,6 +427,7 @@ def _auto_check_worker(delay: float) -> None:
             "staged": info.get("staged") or "",
             "via": info.get("via") or "",
             "error": info.get("error") or "",
+            "final": bool(info.get("final")),
         })
     # 结果只进日志（窗口里不打印）：出问题时"到底查没查、走了哪条线路、报了什么"
     # 都能在 app-*.log 里查到。
@@ -434,6 +456,8 @@ def pending_version() -> str:
 
     前端靠它决定要不要挂"新版本已就绪，重启即生效"的提示条。
     """
+    if is_final_version():
+        return ""                    # 最终版本：残留的旧暂存区也不再提示应用
     v = _staged_version(staging_dir())
     if v and _ver_tuple(v) > _ver_tuple(current_version()):
         return v
@@ -495,6 +519,8 @@ def stage(url: str, job) -> str:
     顺序逐条试 —— gh-proxy 主站 → 优选 v4 → 优选 v4/v6 → Fastly → 官方直连。
     每条先花最多 6 秒探活，**有响应就下**（不管快慢）；下载失败再换下一条。
     """
+    if is_final_version():
+        raise RuntimeError("v%s 为最终版本，已停止更新" % FINAL_VERSION)
     if not url:
         raise RuntimeError("没有可用的下载地址")
     staging = os.path.join(paths.USERDATA, "update", "staging")
@@ -825,6 +851,8 @@ except Exception as e:
 
 def apply_update(staging: str, job=None) -> dict:
     """拉起独立更新器，并告诉调用方"可以退出主进程了"。"""
+    if is_final_version():
+        raise RuntimeError("v%s 为最终版本，已停止更新" % FINAL_VERSION)
     d = os.path.join(paths.USERDATA, "update")
     os.makedirs(d, exist_ok=True)
     script = os.path.join(d, "apply_update.py")

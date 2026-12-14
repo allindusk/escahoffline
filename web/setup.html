@@ -329,7 +329,7 @@
           <div id="cgBar" class="sl-bar"></div>
           <div id="cgList" class="sl-list"></div>
         </div>
-        <div class="optrow">
+        <div class="optrow" style="margin-top:12px">
           <button class="primary" id="btnCgExport">导出所选角色的 CG</button>
         </div>
       </div>
@@ -490,24 +490,29 @@
 
       <div class="panel">
         <h3>更新程序本体</h3>
-        <p class="dim">
+        <div id="updFinalNote" class="dim"
+             style="margin:8px 0;padding:10px 14px;border:1px solid rgba(224,163,58,.45);border-radius:8px;background:rgba(224,163,58,.08);line-height:1.8">
+          <b>v1.2.7 是本项目的最终版本</b>，程序已停止更新，不再检查或下载新版本。<br>
+          已有功能仍可正常使用；官方后续推出新剧情时，适配与安装可能需要自己解决。
+        </div>
+        <p class="dim" id="updIntro">
           点「检查程序更新」；有新版本会列出更新内容，点「下载并应用」自动换好并重启，<b>素材 / 译文 / 设置都不会丢</b>。
         </p>
-        <div class="optrow">
+        <div class="optrow" id="updAutoRow" style="display:none">
           <label class="chk"><input type="checkbox" id="setAutoCheck">
             每次启动程序后检查更新</label>
           <span class="hint">
             启动后只查一次，<b>不自动下载、不自动重启</b>；不想联网就取消勾选。
           </span>
         </div>
-        <div class="optrow" style="margin-top:8px">
+        <div class="optrow" id="updBtnRow" style="display:none;margin-top:8px">
           <button id="btnCheckUpdate">检查程序更新</button>
           <button class="primary" id="btnApplyUpdate" disabled>下载并应用</button>
           <span id="updResult" class="dim"></span>
         </div>
         <div id="updNotes" style="display:none;margin-top:10px;padding:10px 14px;border:1px solid rgba(255,255,255,.15);border-radius:8px;background:rgba(255,255,255,.03);max-height:320px;overflow:auto;font-size:14px;line-height:1.65"></div>
 
-        <details class="explain">
+        <details class="explain" id="updDetails">
           <summary>更新是从哪下的？（技术细节，不看也不影响使用）</summary>
           <p>
             剧情目录走官方服务器；角色资料走 GitHub 上的每日自动更新，有几条备用线路，哪条通就用哪条（和「检查程序更新」共用同一张线路表）。只有全部线路都不通时，才会退回直连 Wiki —— 那个站在日本，才需要代理。角色资料更新失败<b>不影响</b>剧情目录。
@@ -899,8 +904,8 @@
 <script src="assets/js/header.js?v=1130f"></script>
 <script src="assets/js/tour.js?v=1130a"></script>
 <script src="assets/js/miniplayer.js?v=1130a"></script>
-<script src="assets/js/disclaimer.js?v=1117c"></script>
-<script src="assets/js/health.js?v=1117n"></script>
+<script src="assets/js/disclaimer.js?v=1214a"></script>
+<script src="assets/js/health.js?v=1214a"></script>
 <!-- 「自己动手翻」教程（唯一文案，播放器也用这一份） -->
 <script src="assets/js/trans_tut.js?v=1133b"></script>
 <script>DISCLAIMER.auto(); HEALTH.start();</script>
@@ -908,7 +913,7 @@
      setup.js 里拼的提示文案直接用 FACT.t(...) -->
 <script src="assets/js/facts.js?v=1131a"></script>
 <script src="assets/js/tip.js?v=1202a"></script>
-<script src="assets/js/setup.js?v=1213b"></script>
+<script src="assets/js/setup.js?v=1214a"></script>
 <script src="assets/js/mobile.js?v=1117c"></script>
 </body>
 </html>
